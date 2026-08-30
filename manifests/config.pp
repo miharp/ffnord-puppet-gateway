@@ -60,6 +60,10 @@ class ffnord::config {
     '/usr/local/bin/check-services':
       source => 'puppet:///modules/ffnord/usr/local/bin/check-services',
     ;
+    # Also used by the maintenance command; ffnord::checkgw adds the cron job.
+    '/usr/local/bin/check-gateway':
+      source => 'puppet:///modules/ffnord/usr/local/bin/check-gateway',
+    ;
     '/usr/local/include/ffnord-update.common':
       mode   => '0644',
       source => 'puppet:///modules/ffnord/usr/local/include/ffnord-update.common',
@@ -96,28 +100,31 @@ class ffnord::config {
 
   # Kernel modules: connection tracking (for the sysctls below), the
   # batman-adv mesh and dummy interfaces used to pin mesh MAC addresses.
-  file { '/etc/modules-load.d/ffnord.conf':
-    ensure  => file,
-    owner   => 'root',
-    group   => 'root',
-    mode    => '0644',
-    content => "nf_conntrack\nbatman-adv\ndummy\n",
-  }
-  ~> exec { 'ffnord-modules-load':
-    command     => '/usr/bin/systemctl restart systemd-modules-load.service',
-    refreshonly => true,
+  if $ffnord::kernel_modules_manage {
+    file { '/etc/modules-load.d/ffnord.conf':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => "nf_conntrack\nbatman-adv\ndummy\n",
+    }
+    ~> exec { 'ffnord-modules-load':
+      command     => '/usr/bin/systemctl restart systemd-modules-load.service',
+      refreshonly => true,
+      before      => File['/etc/sysctl.d/60-ffnord-conntrack.conf', '/etc/sysctl.d/60-ffnord-routing.conf'],
+    }
   }
 
+  # sysctl -e skips keys whose module is not loaded instead of failing.
   file { '/etc/sysctl.d/60-ffnord-conntrack.conf':
     ensure  => file,
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
     content => "net.netfilter.nf_conntrack_max=${ffnord::conntrack_max}\n",
-    require => Exec['ffnord-modules-load'],
   }
   ~> exec { 'ffnord-sysctl-conntrack':
-    command     => '/usr/sbin/sysctl -p /etc/sysctl.d/60-ffnord-conntrack.conf',
+    command     => '/usr/sbin/sysctl -e -p /etc/sysctl.d/60-ffnord-conntrack.conf',
     refreshonly => true,
   }
 
@@ -135,10 +142,9 @@ class ffnord::config {
       'wmem_max'              => $ffnord::wmem_max,
       'max_backlog'           => $ffnord::max_backlog,
     }),
-    require => Exec['ffnord-modules-load'],
   }
   ~> exec { 'ffnord-sysctl-routing':
-    command     => '/usr/sbin/sysctl -p /etc/sysctl.d/60-ffnord-routing.conf',
+    command     => '/usr/sbin/sysctl -e -p /etc/sysctl.d/60-ffnord-routing.conf',
     refreshonly => true,
   }
 

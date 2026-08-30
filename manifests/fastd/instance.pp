@@ -117,6 +117,7 @@ define ffnord::fastd::instance (
     enable  => true,
     require => [
       Class['ffnord::fastd'],
+      Exec['ffnord-fastd-daemon-reload'],
       Ffnord::Batman_adv::Interface[$mesh_code],
     ],
   }
@@ -139,6 +140,7 @@ define ffnord::fastd::instance (
   }
 
   @ffnord::monitor::zabbix::check_script { "${mesh_interface}_fastdcons":
+    key        => "fastd_connections_${mesh_interface}",
     mesh_code  => $mesh_code,
     scriptname => 'fastd_connections',
     extra      => $mesh_interface,
@@ -146,6 +148,7 @@ define ffnord::fastd::instance (
   }
 
   @ffnord::monitor::zabbix::check_script { "${mesh_interface}_fastdcons6":
+    key        => "fastd_connections6_${mesh_interface}",
     mesh_code  => $mesh_code,
     scriptname => 'fastd_connections6',
     extra      => $mesh_interface,

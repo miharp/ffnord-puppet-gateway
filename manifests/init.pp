@@ -55,6 +55,10 @@
 #   Addresses `check-gateway` pings every minute to decide whether the
 #   uplink is healthy. Only used together with `ffnord::vpn` or
 #   `ffnord::uplink`.
+# @param kernel_modules_manage
+#   Load the kernel modules the gateway needs (nf_conntrack, batman-adv,
+#   dummy) via `/etc/modules-load.d`. Disable on hosts that cannot load
+#   modules, such as containers.
 # @param maintenance
 #   Bring the host up in maintenance mode: batman gateway mode is switched
 #   off and DHCP/router advertisements are stopped. The state is kept in
@@ -85,6 +89,7 @@ class ffnord (
   Boolean $bird_ipv4_manage = true,
   Boolean $bird_ipv6_manage = true,
   Array[Stdlib::IP::Address::Nosubnet] $gw_control_ips = ['138.201.16.163'],
+  Boolean $kernel_modules_manage = true,
   Boolean $maintenance = false,
   Integer[1] $conntrack_max = 32768,
   Integer[1] $conntrack_tcp_timeout = 1200,

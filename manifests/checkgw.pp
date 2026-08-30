@@ -18,14 +18,6 @@ class ffnord::checkgw (
 ) {
   assert_private()
 
-  file { '/usr/local/bin/check-gateway':
-    ensure => file,
-    owner  => 'root',
-    group  => 'root',
-    mode   => '0755',
-    source => 'puppet:///modules/ffnord/usr/local/bin/check-gateway',
-  }
-
   ffnord::config::field { 'GW_CONTROL_IP':
     value => $ffnord::gw_control_ips,
   }
@@ -52,6 +44,6 @@ class ffnord::checkgw (
     command => '/usr/local/bin/check-gateway',
     user    => 'root',
     minute  => '*',
-    require => File['/usr/local/bin/check-gateway'],
+    require => Class['ffnord::config'],
   }
 }

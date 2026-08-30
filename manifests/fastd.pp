@@ -21,6 +21,28 @@ class ffnord::fastd (
     require => Package[$package_name],
   }
 
+  # Debian's unit expands the instance with %I, which turns the dash in
+  # "<name>-mvpn" into a slash. Use the literal instance name instead.
+  file { '/etc/systemd/system/fastd@.service.d':
+    ensure  => directory,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    require => Package[$package_name],
+  }
+
+  file { '/etc/systemd/system/fastd@.service.d/ffnord.conf':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => "# Managed by Puppet (ffnord)\n[Service]\nExecStart=\nExecStart=/usr/bin/fastd --syslog-level info --syslog-ident fastd@%i -c /etc/fastd/%i/fastd.conf\n",
+  }
+  ~> exec { 'ffnord-fastd-daemon-reload':
+    command     => '/usr/bin/systemctl daemon-reload',
+    refreshonly => true,
+  }
+
   file {
     default:
       ensure  => file,

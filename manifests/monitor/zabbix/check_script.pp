@@ -6,7 +6,7 @@
 #   Mesh the check refers to, passed as first argument; `all` for host
 #   wide checks.
 # @param key
-#   Zabbix item key. Defaults to `<scriptname>_<mesh_code>`.
+#   Zabbix item key. Defaults to `<scriptname>_<mesh_code>[_<extra>]`.
 # @param sudo
 #   Run the script as root.
 # @param extra
@@ -18,7 +18,7 @@ define ffnord::monitor::zabbix::check_script (
   Boolean $sudo = false,
   Optional[String[1]] $extra = undef,
 ) {
-  $item_key = pick($key, "${scriptname}_${mesh_code}")
+  $item_key = pick($key, [$scriptname, $mesh_code, $extra].filter |$part| { $part =~ NotUndef }.join('_'))
   $prefix = $sudo ? {
     true    => 'sudo ',
     default => '',

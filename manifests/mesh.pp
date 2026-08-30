@@ -94,6 +94,9 @@ define ffnord::mesh (
     mesh_ipv6 => $mesh_ipv6,
   }
 
+  # The services bind to the bridge addresses, so the bridge comes first.
+  Ffnord::Bridge[$mesh_code] -> Class['ffnord::dhcpd', 'ffnord::radvd', 'ffnord::named']
+
   ffnord::batman_adv::interface { $mesh_code:
     mesh_mac         => $mesh_mac,
     mesh_hop_penalty => $mesh_hop_penalty,

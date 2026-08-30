@@ -295,5 +295,20 @@ bundle exec rake parallel_spec                 # unit tests
 bundle exec rake strings:generate:reference    # regenerate REFERENCE.md
 ```
 
+Acceptance tests apply a complete gateway to a Debian 12 container with
+[beaker](https://github.com/voxpupuli/beaker) and check the running
+services, bird, bind9, the firewall and the maintenance mode. They need
+Docker (or Podman with `BEAKER_HYPERVISOR=container_podman`):
+
+```console
+BEAKER_SETFILE=debian12-64 BEAKER_PUPPET_COLLECTION=openvox8 bundle exec rake beaker
+BEAKER_SETFILE=debian12-AARCH64 BEAKER_PUPPET_COLLECTION=openvox8 bundle exec rake beaker   # on arm64 hosts
+```
+
+`BEAKER_DESTROY=no` keeps the container for inspection. Containers cannot
+load kernel modules, so the acceptance manifest sets
+`kernel_modules_manage => false` and does not cover batman-adv, ICVPN,
+the VPN or the GRE uplink.
+
 Pull requests are welcome at
 <https://github.com/ffnord/ffnord-puppet-gateway>.

@@ -65,6 +65,7 @@ class ffnord::monitor::zabbix (
     mode         => '0440',
     content      => "zabbix ALL=(root) NOPASSWD: /opt/bin/zabbix/scripts/*\n",
     validate_cmd => '/usr/sbin/visudo -cf %',
+    require      => Class['ffnord::install'],
   }
 
   Ffnord::Monitor::Zabbix::Check_script <| |>

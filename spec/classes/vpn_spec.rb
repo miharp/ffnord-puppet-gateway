@@ -28,7 +28,7 @@ describe 'ffnord::vpn' do
         it 'watches the tunnel' do
           expect(subject).to contain_class('ffnord::checkgw').with_gw_interface('tun-anonvpn').with_gw_service('openvpn@anonvpn')
           expect(subject).to contain_concat__fragment('ffnord-field-GW_SERVICE').with_content("GW_SERVICE=openvpn@anonvpn\n")
-          expect(subject).to contain_cron('check-gateway')
+          expect(subject).to contain_cron('check-gateway').that_requires('Class[ffnord::config]')
         end
 
         it 'masquerades the mesh traffic' do

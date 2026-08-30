@@ -23,6 +23,7 @@ describe 'ffnord::mesh' do
           .with_content(%r{^  netmask 255.255.224.0$})
           .with_content(%r{^  post-up   /sbin/ip route replace 10.35.0.0/19 dev \$IFACE table 42$})
         expect(subject).to contain_exec('ffnord-ifup-br-ffgc').with_unless('/sbin/ip link show dev br-ffgc')
+        expect(subject).to contain_ffnord__bridge('ffgc').that_comes_before('Class[ffnord::dhcpd]')
         expect(subject).to contain_file('/etc/iptables.d/100-device-br-ffgc').with_content(%r{-j mesh-input$})
         expect(subject).to contain_file('/etc/iptables.d/800-mesh-forward-ACCEPT-br-ffgc')
           .with_content(%r{^ip46tables -A mesh-forward -o br-ffgc -j ACCEPT$})
@@ -58,6 +59,7 @@ describe 'ffnord::mesh' do
           .with_content(sensitive("secret \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\";\n"))
         expect(subject).to contain_vcsrepo('/etc/fastd/ffgc-mvpn/peers').with_source('https://git.example.net/ffgc/peers.git')
         expect(subject).to contain_service('fastd@ffgc-mvpn').with_ensure('running').that_requires('Ffnord::Batman_adv::Interface[ffgc]')
+        expect(subject).to contain_service('fastd@ffgc-mvpn').that_requires('Exec[ffnord-fastd-daemon-reload]')
         expect(subject).to contain_file('/etc/iptables.d/500-Allow-fastd-ffgc')
           .with_content(%r{^ip46tables -A wan-input -p udp -m udp --dport 11280 -j ACCEPT})
       end
@@ -118,6 +120,7 @@ describe 'ffnord::mesh' do
         it { is_expected.to compile.with_all_deps }
         it { is_expected.not_to contain_file('/etc/dhcp/ffnord.d/br-ffgc.conf') }
         it { is_expected.not_to contain_concat__fragment('ffnord-dhcpd-subnet-br-ffgc') }
+        it { is_expected.not_to contain_concat__fragment('ffnord-dhcpd-interface-br-ffgc') }
       end
 
       context 'with fastd_verify and a Sensitive secret' do

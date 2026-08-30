@@ -38,6 +38,7 @@ describe 'ffnord' do
           .with_content(%r{^net\.netfilter\.nf_conntrack_tcp_timeout_established=1200$})
           .with_content(%r{^net\.core\.rmem_max=12582912$})
           .with_content(%r{^net\.core\.netdev_max_backlog=5000$})
+        expect(subject).to contain_exec('ffnord-modules-load').that_comes_before('File[/etc/sysctl.d/60-ffnord-routing.conf]')
         expect(subject).to contain_exec('ffnord-sysctl-routing').with_refreshonly(true)
         expect(subject).to contain_file('/etc/iptables.d/000-file-value-conntrack_hashsize')
           .with_content("set_value /sys/module/nf_conntrack/parameters/hashsize 32768\n")
@@ -70,6 +71,12 @@ describe 'ffnord' do
           .with_content(%r{^ip46tables -A mesh-input -p udp -m udp --dport 123 -j ACCEPT -m comment --comment 'ntpd'$})
       end
 
+      it 'overrides the fastd unit to keep dashes in instance names' do
+        expect(subject).to contain_file('/etc/systemd/system/fastd@.service.d/ffnord.conf')
+          .with_content(%r{^ExecStart=/usr/bin/fastd --syslog-level info --syslog-ident fastd@%i -c /etc/fastd/%i/fastd.conf$})
+          .that_notifies('Exec[ffnord-fastd-daemon-reload]')
+      end
+
       it 'configures the DHCP server' do
         expect(subject).to contain_package('isc-dhcp-server')
         expect(subject).to contain_concat('/etc/dhcp/dhcpd.conf')
@@ -77,6 +84,9 @@ describe 'ffnord' do
           .with_content(%r{^default-lease-time 60;$})
           .with_content(%r{^max-lease-time 300;$})
         expect(subject).to contain_service('isc-dhcp-server').with_ensure('running')
+        expect(subject).to contain_concat('/etc/default/isc-dhcp-server').with_ensure_newline(false).that_notifies('Service[isc-dhcp-server]')
+        expect(subject).to contain_concat__fragment('ffnord-dhcpd-defaults-header').with_content(%r{INTERFACESv4="$})
+        expect(subject).to contain_concat__fragment('ffnord-dhcpd-defaults-footer').with_content("\"\nINTERFACESv6=\"\"\n")
       end
 
       it 'configures bind9' do
@@ -101,7 +111,7 @@ describe 'ffnord' do
 
       it 'keeps the icvpn meta data' do
         expect(subject).to contain_vcsrepo('/var/lib/icvpn-meta')
-        expect(subject).to contain_vcsrepo('/opt/icvpn-scripts').with_revision('e5bb5a6948a136453ae1cbe2b27a705f86526579')
+        expect(subject).to contain_vcsrepo('/opt/icvpn-scripts').with_revision('054b0f00c15f95f8aaa1faf21cc211873fa313d1')
         expect(subject).to contain_exec('ffnord-update-meta').with_refreshonly(true)
         expect(subject).to contain_cron('update-icvpn-meta')
       end
@@ -139,6 +149,15 @@ describe 'ffnord' do
         it { is_expected.to contain_service('isc-dhcp-server').with_ensure('stopped') }
         it { is_expected.to contain_service('radvd').with_ensure('stopped') }
         it { is_expected.to contain_service('named').with_ensure('running') }
+      end
+
+      context 'without kernel module management' do
+        let(:params) { super().merge(kernel_modules_manage: false) }
+
+        it { is_expected.to compile.with_all_deps }
+        it { is_expected.not_to contain_file('/etc/modules-load.d/ffnord.conf') }
+        it { is_expected.not_to contain_exec('ffnord-modules-load') }
+        it { is_expected.to contain_exec('ffnord-sysctl-conntrack').with_command('/usr/sbin/sysctl -e -p /etc/sysctl.d/60-ffnord-conntrack.conf') }
       end
 
       context 'with maintenance => true' do

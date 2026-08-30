@@ -11,7 +11,7 @@
 #
 # @api private
 class ffnord::meta (
-  String[1] $icvpn_scripts_revision = 'e5bb5a6948a136453ae1cbe2b27a705f86526579',
+  String[1] $icvpn_scripts_revision = '054b0f00c15f95f8aaa1faf21cc211873fa313d1',
 ) {
   assert_private()
 

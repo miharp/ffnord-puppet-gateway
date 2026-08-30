@@ -46,6 +46,12 @@ define ffnord::dhcpd::subnet (
       notify  => Service[$ffnord::dhcpd::service_name],
     }
 
+    concat::fragment { "ffnord-dhcpd-interface-${title}":
+      target  => $ffnord::dhcpd::defaults_path,
+      order   => '10',
+      content => " ${title}",
+    }
+
     concat::fragment { "ffnord-dhcpd-subnet-${title}":
       target  => '/etc/dhcp/dhcpd.conf',
       order   => '10',

@@ -44,12 +44,21 @@ puppet-strings documentation and rspec-puppet tests.
   `openvpn@anonvpn`, `alfred@<mesh>`, `batadv-vis@<mesh>`.
 * The helper scripts use `batctl meshif` (the batman-adv sysfs interface
   was removed from the kernel), `systemctl` and `netfilter-persistent`.
+* `/etc/default/isc-dhcp-server` is managed so that only the IPv4 server
+  runs, on the mesh bridges; Debian would otherwise also start a DHCPv6
+  server that fails without a `subnet6`.
+* icvpn-scripts is pinned to a Python 3 revision (2023-08-10); the old
+  pin needed Python 2.
 * Packages come from Debian main: fastd, batctl, alfred and tinc no longer
   need third party repositories or a source build.
 
 ### Added
 
 * `ffnord::meshes` to declare meshes from Hiera.
+* `ffnord::kernel_modules_manage` to skip loading kernel modules, e.g. in
+  containers.
+* Beaker acceptance tests (`spec/acceptance`) that apply a gateway with one
+  mesh to a Debian 12 container; CI runs them via `gha-puppet/beaker.yml`.
 * `ffnord::vpn` provider `generic` with `config_source`/`config_name`.
 * Data types `Ffnord::Mesh_code`, `Ffnord::Interface`, `Ffnord::As`,
   `Ffnord::Peering`, `Ffnord::Dhcp_range`, `Ffnord::Port_range`,

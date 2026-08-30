@@ -140,6 +140,7 @@ The following parameters are available in the `ffnord` class:
 * [`bird_ipv4_manage`](#-ffnord--bird_ipv4_manage)
 * [`bird_ipv6_manage`](#-ffnord--bird_ipv6_manage)
 * [`gw_control_ips`](#-ffnord--gw_control_ips)
+* [`kernel_modules_manage`](#-ffnord--kernel_modules_manage)
 * [`maintenance`](#-ffnord--maintenance)
 * [`conntrack_max`](#-ffnord--conntrack_max)
 * [`conntrack_tcp_timeout`](#-ffnord--conntrack_tcp_timeout)
@@ -205,6 +206,16 @@ uplink is healthy. Only used together with `ffnord::vpn` or
 `ffnord::uplink`.
 
 Default value: `['138.201.16.163']`
+
+##### <a name="-ffnord--kernel_modules_manage"></a>`kernel_modules_manage`
+
+Data type: `Boolean`
+
+Load the kernel modules the gateway needs (nf_conntrack, batman-adv,
+dummy) via `/etc/modules-load.d`. Disable on hosts that cannot load
+modules, such as containers.
+
+Default value: `true`
 
 ##### <a name="-ffnord--maintenance"></a>`maintenance`
 
@@ -1335,7 +1346,7 @@ Default value: `'all'`
 
 Data type: `Optional[String[1]]`
 
-Zabbix item key. Defaults to `<scriptname>_<mesh_code>`.
+Zabbix item key. Defaults to `<scriptname>_<mesh_code>[_<extra>]`.
 
 Default value: `undef`
 

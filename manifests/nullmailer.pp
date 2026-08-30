@@ -40,7 +40,10 @@ class ffnord::nullmailer (
     '/etc/nullmailer/defaultdomain':
       content => "${defaultdomain}\n",
     ;
+    # Read by nullmailer-send, which runs as the mail user.
     '/etc/nullmailer/remotes':
+      owner   => 'mail',
+      group   => 'mail',
       mode    => '0600',
       content => "${remotes.join("\n")}\n",
     ;

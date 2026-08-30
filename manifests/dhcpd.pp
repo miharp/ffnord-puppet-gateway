@@ -9,6 +9,9 @@
 #   Package providing the DHCP server.
 # @param service_name
 #   Service name of the DHCP server.
+# @param defaults_path
+#   File with the interfaces the DHCP server listens on. Only the IPv4
+#   server is started, on the mesh bridges with a pool.
 # @param default_lease_time
 #   Default lease time in seconds.
 # @param max_lease_time
@@ -18,6 +21,7 @@
 class ffnord::dhcpd (
   String[1] $package_name,
   String[1] $service_name,
+  Stdlib::Absolutepath $defaults_path,
   Integer[1] $default_lease_time = 60,
   Integer[1] $max_lease_time = 300,
 ) {
@@ -48,6 +52,31 @@ class ffnord::dhcpd (
       'default_lease_time' => $default_lease_time,
       'max_lease_time'     => $max_lease_time,
     }),
+  }
+
+  # Debian starts a DHCPv6 server as well unless INTERFACESv4 is set, and
+  # that one fails without a subnet6. ffnord::dhcpd::subnet adds the
+  # bridges.
+  concat { $defaults_path:
+    ensure         => present,
+    owner          => 'root',
+    group          => 'root',
+    mode           => '0644',
+    ensure_newline => false,
+    require        => Package[$package_name],
+    notify         => Service[$service_name],
+  }
+
+  concat::fragment { 'ffnord-dhcpd-defaults-header':
+    target  => $defaults_path,
+    order   => '00',
+    content => "# Managed by Puppet (ffnord)\n# Only the IPv4 server runs, on the mesh bridges with a DHCP pool.\nINTERFACESv4=\"",
+  }
+
+  concat::fragment { 'ffnord-dhcpd-defaults-footer':
+    target  => $defaults_path,
+    order   => '99',
+    content => "\"\nINTERFACESv6=\"\"\n",
   }
 
   # One file per mesh, included from dhcpd.conf. dhcp-pool-usage reads

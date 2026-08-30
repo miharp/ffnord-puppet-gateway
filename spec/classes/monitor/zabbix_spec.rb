@@ -29,9 +29,11 @@ describe 'ffnord::monitor::zabbix' do
         expect(subject).to contain_file('/etc/zabbix/zabbix_agentd.conf.d/userparameter_ffgc_gwmode.conf')
           .with_content("UserParameter=batman-gateway-mode-enabled_ffgc,sudo /opt/bin/zabbix/scripts/batman-gateway-mode-enabled.sh ffgc\n")
         expect(subject).to contain_file('/etc/zabbix/zabbix_agentd.conf.d/userparameter_ffgc_free_dhcppool.conf')
-          .with_content("UserParameter=dhcp-pool-usage_ffgc,/opt/bin/zabbix/scripts/dhcp-pool-usage.sh ffgc free\n")
+          .with_content("UserParameter=dhcp-pool-usage_ffgc_free,/opt/bin/zabbix/scripts/dhcp-pool-usage.sh ffgc free\n")
         expect(subject).to contain_file('/etc/zabbix/zabbix_agentd.conf.d/userparameter_ffgc_fastdcons.conf')
           .with_content("UserParameter=fastd_connections_ffgc,sudo /opt/bin/zabbix/scripts/fastd_connections.sh ffgc ffgc\n")
+        expect(subject).to contain_file('/etc/zabbix/zabbix_agentd.conf.d/userparameter_ffgc_used_dhcppool.conf')
+          .with_content("UserParameter=dhcp-pool-usage_ffgc_used,/opt/bin/zabbix/scripts/dhcp-pool-usage.sh ffgc used\n")
         expect(subject).to contain_file('/etc/zabbix/zabbix_agentd.conf.d/userparameter_ip_conntrack_count.conf')
       end
     end
