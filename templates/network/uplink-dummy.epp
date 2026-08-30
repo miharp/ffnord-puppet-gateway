@@ -1,6 +1,9 @@
 <%- | String $nat_ip, String $nat_netmask | -%>
 # Managed by Puppet (ffnord): NAT address of the IPv4 uplink
+# The dummy module does not create dummy0 on its own any more.
 auto dummy0
 iface dummy0 inet static
+  pre-up    /sbin/ip link add dummy0 type dummy || true
+  post-down /sbin/ip link del dummy0 || true
   address <%= $nat_ip %>
   netmask <%= $nat_netmask %>

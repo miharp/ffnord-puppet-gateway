@@ -13,18 +13,21 @@
 auto br-<%= $mesh_code %>
 iface br-<%= $mesh_code %> inet6 static
   bridge-ports none
-  pre-up    /sbin/ip -6 rule add pref 31000 iif $IFACE table 42
-  pre-up    /sbin/ip -6 rule add pref 31001 iif $IFACE unreachable
-  post-down /sbin/ip -6 rule del pref 31000 iif $IFACE table 42
-  post-down /sbin/ip -6 rule del pref 31001 iif $IFACE unreachable
+  # No carrier until a batman interface joins, so duplicate address
+  # detection would never finish and ifup would time out.
+  dad-attempts 0
+  pre-up    /sbin/ip -6 rule add pref 31000 iif $IFACE table 42 || true
+  pre-up    /sbin/ip -6 rule add pref 31001 iif $IFACE unreachable || true
+  post-down /sbin/ip -6 rule del pref 31000 iif $IFACE table 42 || true
+  post-down /sbin/ip -6 rule del pref 31001 iif $IFACE unreachable || true
   post-up   /sbin/ip -6 route replace <%= $ipv6_network %>/<%= $ipv6_prefixlen %> dev $IFACE table 42
   address <%= $ipv6_address %>
   netmask <%= $ipv6_prefixlen %>
 iface br-<%= $mesh_code %> inet static
-  pre-up    /sbin/ip rule add pref 31000 iif $IFACE table 42
-  pre-up    /sbin/ip rule add pref 31001 iif $IFACE unreachable
-  post-down /sbin/ip rule del pref 31000 iif $IFACE table 42
-  post-down /sbin/ip rule del pref 31001 iif $IFACE unreachable
+  pre-up    /sbin/ip rule add pref 31000 iif $IFACE table 42 || true
+  pre-up    /sbin/ip rule add pref 31001 iif $IFACE unreachable || true
+  post-down /sbin/ip rule del pref 31000 iif $IFACE table 42 || true
+  post-down /sbin/ip rule del pref 31001 iif $IFACE unreachable || true
   post-up   /sbin/ip route replace <%= $ipv4_network %>/<%= $ipv4_prefixlen %> dev $IFACE table 42
   address <%= $ipv4_address %>
   netmask <%= $ipv4_netmask %>
