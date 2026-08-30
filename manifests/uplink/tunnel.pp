@@ -44,8 +44,9 @@ define ffnord::uplink::tunnel (
     require => Class['ffnord::config'],
   }
   -> exec { "ffnord-ifup-uplink-${title}":
-    command => "/sbin/ifup uplink-${title}",
-    unless  => "/sbin/ifquery --state uplink-${title}",
+    command  => "/sbin/ifdown --force uplink-${title} >/dev/null 2>&1; /sbin/ifup uplink-${title}",
+    unless   => "/sbin/ifquery --state uplink-${title}",
+    provider => 'shell',
   }
 
   file { "/etc/bird/ffnord.d/20-uplink-${title}.conf":

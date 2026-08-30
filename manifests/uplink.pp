@@ -56,8 +56,9 @@ class ffnord::uplink (
     require => Class['ffnord::config'],
   }
   -> exec { 'ffnord-ifup-dummy0':
-    command => '/sbin/ifup dummy0',
-    unless  => '/sbin/ifquery --state dummy0',
+    command  => '/sbin/ifdown --force dummy0 >/dev/null 2>&1; /sbin/ifup dummy0',
+    unless   => '/sbin/ifquery --state dummy0',
+    provider => 'shell',
   }
 
   file { '/etc/iptables.d/910-Masquerade-uplink':

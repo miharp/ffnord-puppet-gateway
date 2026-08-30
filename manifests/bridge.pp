@@ -39,9 +39,12 @@ define ffnord::bridge (
     }),
     require => Class['ffnord::config'],
   }
+  # A failed ifup leaves addresses behind that make the next ifup fail, so
+  # tear the interface down first; ifupdown only records a complete ifup.
   -> exec { "ffnord-ifup-br-${title}":
-    command => "/sbin/ifup br-${title}",
-    unless  => "/sbin/ifquery --state br-${title}",
+    command  => "/sbin/ifdown --force br-${title} >/dev/null 2>&1; /sbin/ifup br-${title}",
+    unless   => "/sbin/ifquery --state br-${title}",
+    provider => 'shell',
   }
 
   ffnord::monitor::vnstat::device { "br-${title}":
