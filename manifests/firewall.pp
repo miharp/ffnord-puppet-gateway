@@ -20,6 +20,10 @@
 #   Packages providing iptables and the persistence service.
 # @param service_name
 #   Service that restores the saved rule set on boot.
+# @param bcp38_manage
+#   Drop packets with private, reserved or documentation source addresses
+#   arriving on the WAN zone (BCP 38 ingress filtering). Disable when the
+#   WAN devices are behind NAT or on a private network.
 # @param ssh_rate_limit
 #   Rate limit new SSH connections per source with the `recent` match.
 # @param ssh_rate_limit_seconds
@@ -31,6 +35,7 @@
 class ffnord::firewall (
   Array[String[1]] $package_names,
   String[1] $service_name,
+  Boolean $bcp38_manage = true,
   Boolean $ssh_rate_limit = true,
   Integer[1] $ssh_rate_limit_seconds = 60,
   Integer[1] $ssh_rate_limit_hitcount = 3,
@@ -67,7 +72,6 @@ class ffnord::firewall (
     '001-CHAINS',
     '050-FORWARD-PreProcessing',
     '050-INPUT-PreProcessing',
-    '200-block-bcp38',
     '900-FORWARD-drop',
     '900-INPUT-drop',
     '900-LOG-drop',
@@ -82,6 +86,20 @@ class ffnord::firewall (
       source  => "puppet:///modules/ffnord/etc/iptables.d/${rule}",
       require => File['/etc/iptables.d'],
     }
+  }
+
+  $bcp38_ensure = $bcp38_manage ? {
+    true    => 'file',
+    default => 'absent',
+  }
+
+  file { '/etc/iptables.d/200-block-bcp38':
+    ensure  => $bcp38_ensure,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    source  => 'puppet:///modules/ffnord/etc/iptables.d/200-block-bcp38',
+    require => File['/etc/iptables.d'],
   }
 
   # Local block list, created once and never overwritten.
