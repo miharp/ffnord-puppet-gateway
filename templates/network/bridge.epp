@@ -21,6 +21,8 @@ iface br-<%= $mesh_code %> inet6 static
   post-down /sbin/ip -6 rule del pref 31000 iif $IFACE table 42 || true
   post-down /sbin/ip -6 rule del pref 31001 iif $IFACE unreachable || true
   post-up   /sbin/ip -6 route replace <%= $ipv6_network %>/<%= $ipv6_prefixlen %> dev $IFACE table 42
+  # Re-attach the batman interface if it already exists (bridge re-created).
+  post-up   /sbin/ip link set dev bat-<%= $mesh_code %> master $IFACE 2>/dev/null || true
   address <%= $ipv6_address %>
   netmask <%= $ipv6_prefixlen %>
 iface br-<%= $mesh_code %> inet static
