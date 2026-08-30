@@ -32,9 +32,9 @@ describe 'ffnord::uplink::tunnel' do
         expect(subject).to contain_file('/etc/network/interfaces.d/uplink-hamburg-1')
           .with_content(%r{^  address 192.0.2.2$})
           .with_content(%r{^  netmask 255.255.255.252$})
-          .with_content(%r{^  pre-up    /sbin/ip tunnel add \$IFACE mode gre local 203.0.113.5 remote 203.0.113.99 ttl 255$})
+          .with_content(%r{^  pre-up    /sbin/ip tunnel add \$IFACE mode gre local 203.0.113.5 remote 203.0.113.99 ttl 255 \|\| true$})
           .with_content(%r{^  post-up   /sbin/ip link set \$IFACE mtu 1426$})
-        expect(subject).to contain_exec('ffnord-ifup-uplink-hamburg-1').with_unless('/sbin/ip link show dev uplink-hamburg-1')
+        expect(subject).to contain_exec('ffnord-ifup-uplink-hamburg-1').with_unless('/sbin/ifquery --state uplink-hamburg-1')
       end
 
       it 'peers with the remote end' do

@@ -43,10 +43,9 @@ define ffnord::uplink::tunnel (
     }),
     require => Class['ffnord::config'],
   }
-  ~> exec { "ffnord-ifup-uplink-${title}":
-    command     => "/sbin/ifup uplink-${title}",
-    unless      => "/sbin/ip link show dev uplink-${title}",
-    refreshonly => true,
+  -> exec { "ffnord-ifup-uplink-${title}":
+    command => "/sbin/ifup uplink-${title}",
+    unless  => "/sbin/ifquery --state uplink-${title}",
   }
 
   file { "/etc/bird/ffnord.d/20-uplink-${title}.conf":

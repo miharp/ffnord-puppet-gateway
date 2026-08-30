@@ -22,7 +22,7 @@ describe 'ffnord::mesh' do
           .with_content(%r{^  address 10.35.0.1$})
           .with_content(%r{^  netmask 255.255.224.0$})
           .with_content(%r{^  post-up   /sbin/ip route replace 10.35.0.0/19 dev \$IFACE table 42$})
-        expect(subject).to contain_exec('ffnord-ifup-br-ffgc').with_unless('/sbin/ip link show dev br-ffgc')
+        expect(subject).to contain_exec('ffnord-ifup-br-ffgc').with_unless('/sbin/ifquery --state br-ffgc')
         expect(subject).to contain_ffnord__bridge('ffgc').that_comes_before('Class[ffnord::dhcpd]')
         expect(subject).to contain_file('/etc/iptables.d/100-device-br-ffgc').with_content(%r{-j mesh-input$})
         expect(subject).to contain_file('/etc/iptables.d/800-mesh-forward-ACCEPT-br-ffgc')

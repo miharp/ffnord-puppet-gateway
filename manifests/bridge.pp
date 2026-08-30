@@ -39,10 +39,9 @@ define ffnord::bridge (
     }),
     require => Class['ffnord::config'],
   }
-  ~> exec { "ffnord-ifup-br-${title}":
-    command     => "/sbin/ifup br-${title}",
-    unless      => "/sbin/ip link show dev br-${title}",
-    refreshonly => true,
+  -> exec { "ffnord-ifup-br-${title}":
+    command => "/sbin/ifup br-${title}",
+    unless  => "/sbin/ifquery --state br-${title}",
   }
 
   ffnord::monitor::vnstat::device { "br-${title}":
