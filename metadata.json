@@ -1,0 +1,28 @@
+{
+  "name": "ffnord-ffnord",
+  "version": "0.1.0",
+  "author": "Freifunk Nord",
+  "summary": "Freifunk Hamburg Gateway",
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/ffnord/ffnord-puppet-gateway",
+  "dependencies": [
+    {
+      "name": "puppetlabs/stdlib",
+      "version_requirement": ">= 4.0.0 < 10.0.0"
+    },
+    {
+      "name": "puppetlabs/apt",
+      "version_requirement": ">= 1.4.0 < 10.0.0"
+    },
+    {
+      "name": "puppetlabs/vcsrepo",
+      "version_requirement": ">= 0.2.0 < 7.0.0"
+    }
+  ],
+  "requirements": [
+    {
+      "name": "openvox",
+      "version_requirement": ">= 8.0.0 < 9.0.0"
+    }
+  ]
+}

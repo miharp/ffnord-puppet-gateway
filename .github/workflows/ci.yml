@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - master
+
+concurrency:
+  group: ${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  puppet:
+    name: Puppet
+    uses: voxpupuli/gha-puppet/.github/workflows/basic.yml@v4
+    with:
+      # The Ruby in lib/ is legacy Puppet 3 parser functions that don't follow
+      # the Vox Pupuli Rubocop config; enable once they've been cleaned up.
+      rubocop: false
