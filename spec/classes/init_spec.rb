@@ -54,6 +54,10 @@ describe 'ffnord' do
         expect(subject).to contain_service('netfilter-persistent').with_ensure('running')
         expect(subject).to contain_file('/etc/iptables.d/001-CHAINS').with_source('puppet:///modules/ffnord/etc/iptables.d/001-CHAINS')
         expect(subject).to contain_file('/etc/iptables.d/200-block-ranges').with_replace(false)
+        expect(subject).to contain_file('/etc/iptables.d/500-Allow-sshd').
+          with_content(%r{^rate_limit46 "sshd" 60 3 -A wan-input -p tcp -m tcp --dport 22$}).
+          with_content(%r{^ip46tables -A mesh-input -p tcp -m tcp --dport 22 -j ACCEPT})
+        expect(subject).not_to contain_file('/etc/iptables.d/500-Allow-SSH')
         expect(subject).to contain_ffnord__firewall__device('eth0').with_chain('wan')
         expect(subject).to contain_file('/etc/iptables.d/100-device-eth0')
           .with_content(%r{^ip46tables -A input -i eth0 -j wan-input$})

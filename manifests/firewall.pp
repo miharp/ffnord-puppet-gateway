@@ -20,11 +20,20 @@
 #   Packages providing iptables and the persistence service.
 # @param service_name
 #   Service that restores the saved rule set on boot.
+# @param ssh_rate_limit
+#   Rate limit new SSH connections per source with the `recent` match.
+# @param ssh_rate_limit_seconds
+#   Window of the SSH rate limit in seconds.
+# @param ssh_rate_limit_hitcount
+#   New SSH connections allowed per source inside the window.
 #
 # @api private
 class ffnord::firewall (
   Array[String[1]] $package_names,
   String[1] $service_name,
+  Boolean $ssh_rate_limit = true,
+  Integer[1] $ssh_rate_limit_seconds = 60,
+  Integer[1] $ssh_rate_limit_hitcount = 3,
 ) {
   assert_private()
 
@@ -59,7 +68,6 @@ class ffnord::firewall (
     '050-FORWARD-PreProcessing',
     '050-INPUT-PreProcessing',
     '200-block-bcp38',
-    '500-Allow-SSH',
     '900-FORWARD-drop',
     '900-INPUT-drop',
     '900-LOG-drop',
@@ -85,6 +93,15 @@ class ffnord::firewall (
     replace => false,
     source  => 'puppet:///modules/ffnord/etc/iptables.d/200-block-ranges',
     require => File['/etc/iptables.d'],
+  }
+
+  ffnord::firewall::service { 'sshd':
+    ports               => [22],
+    protos              => ['tcp'],
+    chains              => ['wan', 'mesh'],
+    rate_limit          => $ssh_rate_limit,
+    rate_limit_seconds  => $ssh_rate_limit_seconds,
+    rate_limit_hitcount => $ssh_rate_limit_hitcount,
   }
 
   ffnord::firewall::device { $ffnord::wan_devices:
