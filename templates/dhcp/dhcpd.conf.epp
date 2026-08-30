@@ -1,0 +1,11 @@
+<%- | Integer $default_lease_time, Integer $max_lease_time | -%>
+# Managed by Puppet (ffnord)
+
+# No dynamic DNS updates.
+ddns-update-style none;
+
+default-lease-time <%= $default_lease_time %>;
+max-lease-time <%= $max_lease_time %>;
+
+log-facility local7;
+

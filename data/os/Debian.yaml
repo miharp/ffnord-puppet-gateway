@@ -1,0 +1,53 @@
+# Package, service and path names for the Debian family.
+# Release specific overrides live in os/Debian/<major>.yaml.
+---
+ffnord::install::package_names:
+  - git
+  - cron
+  - jq
+  - socat
+  - ifupdown
+  - bridge-utils
+  - python3
+  - python3-yaml
+  - ethtool
+
+ffnord::firewall::package_names:
+  - iptables
+  - iptables-persistent
+ffnord::firewall::service_name: netfilter-persistent
+
+ffnord::dhcpd::package_name: isc-dhcp-server
+ffnord::dhcpd::service_name: isc-dhcp-server
+
+ffnord::named::package_name: bind9
+ffnord::named::service_name: named
+
+ffnord::radvd::package_name: radvd
+ffnord::radvd::service_name: radvd
+
+ffnord::fastd::package_name: fastd
+ffnord::batman_adv::package_name: batctl
+ffnord::tinc::package_name: tinc
+ffnord::vpn::package_name: openvpn
+ffnord::alfred::package_name: alfred
+ffnord::mosh::package_name: mosh
+ffnord::nullmailer::package_name: nullmailer
+ffnord::etckeeper::package_name: etckeeper
+
+ffnord::rsyslog::package_names:
+  - rsyslog
+  - logrotate
+
+ffnord::monitor::nrpe::package_names:
+  - nagios-nrpe-server
+  - cron-apt
+ffnord::monitor::nrpe::service_name: nagios-nrpe-server
+ffnord::monitor::nrpe::plugin_dir: /usr/lib/nagios/plugins
+
+ffnord::monitor::zabbix::package_name: zabbix-agent
+ffnord::monitor::zabbix::service_name: zabbix-agent
+ffnord::monitor::zabbix::config_dir: /etc/zabbix/zabbix_agentd.conf.d
+
+ffnord::monitor::munin::package_name: munin-node
+ffnord::monitor::vnstat::package_name: vnstat

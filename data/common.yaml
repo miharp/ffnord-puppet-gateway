@@ -1,0 +1,4 @@
+# Defaults that are not tied to an operating system live inline in the class
+# parameter declarations. This file only exists so the hierarchy is complete.
+---
+{}

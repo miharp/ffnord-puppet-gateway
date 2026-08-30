@@ -1,0 +1,32 @@
+<%- | String $nat_network, Integer $icvpn_as | -%>
+# Managed by Puppet (ffnord): IPv4 uplink via GRE and BGP
+
+function is_default4() {
+  return net ~ [ 0.0.0.0/0 ];
+}
+
+protocol direct uplink_direct {
+  ipv4 {
+    table mesh4;
+  };
+  interface "uplink-*";
+}
+
+# The NAT range is announced to the uplink providers.
+protocol static uplink_hostroute {
+  ipv4 {
+    table mesh4;
+  };
+  route <%= $nat_network %> reject;
+}
+
+template bgp uplink {
+  ipv4 {
+    table mesh4;
+    import where is_default4();
+    export where proto = "uplink_hostroute";
+    next hop self;
+  };
+  local as <%= $icvpn_as %>;
+  multihop 64;
+}

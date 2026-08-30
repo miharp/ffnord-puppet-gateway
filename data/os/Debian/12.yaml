@@ -1,0 +1,13 @@
+# Debian 12 (bookworm) ships ntpsec instead of the reference ntpd, bird 2 as
+# a single daemon, and the renamed monitoring-plugins.
+---
+ffnord::ntp::package_name: ntpsec
+ffnord::ntp::service_name: ntpsec
+ffnord::ntp::config_path: /etc/ntpsec/ntp.conf
+ffnord::ntp::driftfile: /var/lib/ntpsec/ntp.drift
+ffnord::ntp::statsdir: /var/log/ntpsec
+
+ffnord::bird::package_name: bird2
+ffnord::bird::service_name: bird
+
+ffnord::monitor::nrpe::plugin_package_name: monitoring-plugins-basic

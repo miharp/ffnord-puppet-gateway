@@ -1,0 +1,4 @@
+<%- | String $device, String $chain | -%>
+# Process packets from device <%= $device %>
+ip46tables -A input -i <%= $device %> -j <%= $chain %>-input
+ip46tables -A forward -i <%= $device %> -j <%= $chain %>-forward

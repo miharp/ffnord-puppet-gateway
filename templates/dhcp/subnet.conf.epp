@@ -1,0 +1,21 @@
+<%- |
+  String $interface,
+  String $mesh_code,
+  String $ipv4_address,
+  String $ipv4_network,
+  String $ipv4_netmask,
+  Array[String] $ranges,
+  Array[String] $dns_servers,
+| -%>
+# Mesh <%= $mesh_code %> on <%= $interface %>
+subnet <%= $ipv4_network %> netmask <%= $ipv4_netmask %> {
+  authoritative;
+<% $ranges.each |$range| { -%>
+  range <%= $range %>;
+<% } -%>
+  option domain-name "<%= $mesh_code %>";
+  option domain-name-servers <%= ([$ipv4_address] + $dns_servers).join(', ') %>;
+  option ntp-servers <%= $ipv4_address %>;
+  option routers <%= $ipv4_address %>;
+}
+

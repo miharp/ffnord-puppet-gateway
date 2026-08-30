@@ -1,106 +1,83 @@
-class ffnord::monitor::zabbix ( $zabbixserver
-                              ) {
+# @summary Zabbix agent with user parameters for the gateway services.
+#
+# The feature classes declare their checks virtually with
+# `ffnord::monitor::zabbix::check_script`; they are only realized when
+# this class is declared. The check scripts are installed to
+# `/opt/bin/zabbix`.
+#
+# @example
+#   class { 'ffnord::monitor::zabbix':
+#     server => '10.35.31.1',
+#   }
+#
+# @param server
+#   Zabbix server (passive checks and active check source).
+# @param package_name
+#   Package providing the agent.
+# @param service_name
+#   Service name of the agent.
+# @param config_dir
+#   Directory for agent configuration drop-ins.
+class ffnord::monitor::zabbix (
+  Stdlib::IP::Address::Nosubnet $server,
+  String[1] $package_name,
+  String[1] $service_name,
+  Stdlib::Absolutepath $config_dir,
+) {
+  include ffnord
 
-  apt::key {
-    'zabbix-official-repo.key':
-      key => '79EA5ED4',
-      key_source => 'http://repo.zabbix.com/zabbix-official-repo.key';
+  package { $package_name:
+    ensure => installed,
   }
 
-  apt::source {
-    'zabbix':
-      location   => 'http://repo.zabbix.com/zabbix/2.4/debian',
-      release    => $::lsbdistcodename,
-      repos      => 'main';
+  file { "${config_dir}/gw_monitoring.conf":
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => "# Managed by Puppet (ffnord)\nServer=${server}\nServerActive=${server}\nHostname=${facts['networking']['fqdn']}\n",
+    require => Package[$package_name],
+    notify  => Service[$service_name],
   }
 
-  package {
-    'zabbix-agent':
-      ensure => installed,
-      notify => Service['zabbix-agent'],
-      require => [
-        Apt::Source['zabbix']
-      ];
+  file { ['/opt/bin', '/opt/bin/zabbix']:
+    ensure => directory,
+    owner  => 'root',
+    group  => 'root',
+    mode   => '0755',
   }
 
-  service {
-    'zabbix-agent':
-      ensure => running,
-      enable => true,
-      require => [
-        Package['zabbix-agent'],
-      ];
+  file { '/opt/bin/zabbix/scripts':
+    ensure  => directory,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    source  => 'puppet:///modules/ffnord/zabbix',
+    recurse => true,
+    purge   => true,
+    require => File['/opt/bin/zabbix'],
   }
 
-  file {
-    '/etc/zabbix/zabbix_agentd.d/':
-      ensure => directory,
-      mode => '0755',
-      owner => root,
-      group => root,
-      require => File['/etc/zabbix/zabbix_agentd.d/gw_monitoring.conf'];
-    '/etc/zabbix/zabbix_agentd.d/gw_monitoring.conf':
-      ensure  => file,
-      content => "# managed by puppet
-Server=${zabbixserver}
-ServerActive=${zabbixserver}
-HostnameItem=${::hostname}
-",
-      require => [
-        Package['zabbix-agent'],
-      ];
-    '/opt/bin/':
-      ensure => directory;
-    '/opt/bin/zabbix/':
-      ensure => directory,
-      require => File['/opt/bin/'];
+  file { '/etc/sudoers.d/20-zabbix-ffnord':
+    ensure       => file,
+    owner        => 'root',
+    group        => 'root',
+    mode         => '0440',
+    content      => "zabbix ALL=(root) NOPASSWD: /opt/bin/zabbix/scripts/*\n",
+    validate_cmd => '/usr/sbin/visudo -cf %',
+  }
+
+  Ffnord::Monitor::Zabbix::Check_script <| |>
+
+  service { $service_name:
+    ensure  => running,
+    enable  => true,
+    require => Package[$package_name],
   }
 
   ffnord::firewall::service { 'zabbix':
-    ports => ['10050'],
-    source => $zabbixserver,
-    chains => ['wan'];
-  }
-}
-
-define ffnord::monitor::zabbix::check_script (
-  $mesh_code = 'all',
-  $scriptname,
-  $sudo = false,
-  $extra = '',
-) {
-  if defined(Class['ffnord::monitor::zabbix']) {
-
-    if $sudo  {
-      $sudo_cmd = 'sudo '
-
-      ensure_resource('file', "/etc/sudoers.d/20_zabbix_${scriptname}", {
-        'ensure' => 'file',
-        'mode' => '0440',
-        'owner' => 'root',
-        'group' => 'root',
-        'content' => inline_template("zabbix ALL= NOPASSWD: /opt/bin/zabbix/${scriptname}.sh\n"),
-      })
-
-    } else {
-      $sudo_cmd = ''
-    }
-
-    file {
-      "/etc/zabbix/zabbix_agentd.d/userparameter_${scriptname}_${mesh_code}.cfg":
-        ensure => file,
-        mode => '0644',
-        owner => 'root',
-        group => 'root',
-        content => inline_template("UserParameter=${scriptname}_${mesh_code},${sudo_cmd}/opt/bin/zabbix/${scriptname}.sh ${mesh_code} ${extra}"),
-        require => Package['zabbix-agent'],
-        notify => Service['zabbix-agent'];
-    }
-
-    ensure_resource('file', "/opt/bin/zabbix/${scriptname}.sh", {
-      'ensure' => 'file',
-      'mode' => '0755',
-      'source' => "puppet:///modules/ffnord/etc/zabbix/${scriptname}.sh"
-    })
+    ports  => [10050],
+    source => $server,
+    chains => ['wan'],
   }
 }

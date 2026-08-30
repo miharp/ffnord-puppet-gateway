@@ -1,217 +1,186 @@
+# @summary Anonymised IPv4 uplink through an OpenVPN provider.
+#
+# Mesh traffic is masqueraded and sent through `tun-anonvpn`; the default
+# route learned from the provider only lands in kernel table 42, so the
+# host itself keeps its normal uplink. `check-gateway` watches the tunnel
+# and disables the batman gateway mode when it fails. Mutually exclusive
+# with `ffnord::uplink`.
+#
+# @example hide.io
+#   class { 'ffnord::vpn':
+#     provider => 'hideio',
+#     server   => 'nl-7.hide.io',
+#     port     => 3478,
+#     user     => 'wayne',
+#     password => Sensitive('brucessecretpw'),
+#   }
+#
+# @example Any other provider
+#   class { 'ffnord::vpn':
+#     provider      => 'generic',
+#     config_source => 'puppet:///modules/profile/anonvpn',
+#     config_name   => 'provider.conf',
+#   }
+#
+# @param provider
+#   `hideio` and `pia` render a client configuration from the parameters
+#   below; `generic` copies `config_source`.
+# @param package_name
+#   Package providing OpenVPN.
+# @param server
+#   Server to connect to (`hideio`, `pia`).
+# @param port
+#   Port of the server (`hideio`, `pia`).
+# @param user
+#   Account name (`hideio`, `pia`).
+# @param password
+#   Account password (`hideio`, `pia`).
+# @param config_source
+#   Directory with the client configuration, keys and certificates,
+#   copied to `/etc/openvpn/generic` (`generic`). The configuration must
+#   create `tun-anonvpn`, contain `script-security 2`, `route-noexec`
+#   and `up anonvpn-up.sh`.
+# @param config_name
+#   Name of the configuration file inside `config_source` (`generic`).
 class ffnord::vpn (
-  $gw_vpn_interface  = 'tun-anonvpn', # Interface name for the anonymous vpn
-  $gw_control_ips     = $ffnord::params::gw_control_ips,     # Control ip addresses for check-gateway
-  $gw_bandwidth      = 54,            # How much bandwith we should have up/down per mesh interface
+  Enum['hideio', 'pia', 'generic'] $provider,
+  String[1] $package_name,
+  Optional[Stdlib::Host] $server = undef,
+  Optional[Stdlib::Port] $port = undef,
+  Optional[String[1]] $user = undef,
+  Optional[Ffnord::Secret] $password = undef,
+  Optional[String[1]] $config_source = undef,
+  String[1] $config_name = 'anonvpn.conf',
 ) {
+  include ffnord
 
-  include ffnord::resources::ffnord
-
-  class {
-    'ffnord::resources::checkgw':
-      gw_control_ips => $gw_control_ips,
-      gw_bandwidth => $gw_bandwidth,
+  if $provider == 'generic' {
+    unless $config_source {
+      fail("ffnord::vpn: provider 'generic' requires config_source")
+    }
+  } elsif [$server, $port, $user, $password].any |$value| { $value =~ Undef } {
+    fail("ffnord::vpn: provider '${provider}' requires server, port, user and password")
   }
-}
 
-class ffnord::vpn::provider () {
+  package { $package_name:
+    ensure => installed,
+  }
 
-  include ffnord::firewall
+  class { 'ffnord::checkgw':
+    gw_interface => 'tun-anonvpn',
+    gw_service   => 'openvpn@anonvpn',
+  }
+  contain ffnord::checkgw
 
-  service {'openvpn':
+  file { '/etc/openvpn/anonvpn-up.sh':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    source  => 'puppet:///modules/ffnord/etc/openvpn/anonvpn-up.sh',
+    require => Package[$package_name],
+  }
+
+  $provider_dir = "/etc/openvpn/${provider}"
+
+  file { $provider_dir:
+    ensure  => directory,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    require => Package[$package_name],
+  }
+
+  case $provider {
+    'generic': {
+      file { "${provider_dir}/config":
+        ensure  => directory,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        source  => $config_source,
+        recurse => true,
+        purge   => true,
+        notify  => Service['openvpn@anonvpn'],
+      }
+      $config_file = "${provider_dir}/config/${config_name}"
+    }
+    default: {
+      $secret = $password ? {
+        Sensitive => $password.unwrap,
+        default   => $password,
+      }
+
+      file { "${provider_dir}/${provider}.conf":
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0644',
+        content => epp("ffnord/openvpn/${provider}.conf.epp", {
+          'server' => $server,
+          'port'   => $port,
+        }),
+        notify  => Service['openvpn@anonvpn'],
+      }
+
+      file { "${provider_dir}/password":
+        ensure    => file,
+        owner     => 'root',
+        group     => 'root',
+        mode      => '0600',
+        show_diff => false,
+        content   => Sensitive("${user}\n${secret}\n"),
+        notify    => Service['openvpn@anonvpn'],
+      }
+
+      $certificates = $provider ? {
+        'hideio' => { 'TrustedRoot.pem' => 'hideio.root.pem' },
+        'pia'    => { 'ca.rsa.2048.crt' => 'ca.rsa.2048.crt', 'crl.rsa.2048.pem' => 'crl.rsa.2048.pem' },
+      }
+
+      $certificates.each |String $target, String $src| {
+        file { "${provider_dir}/${target}":
+          ensure => file,
+          owner  => 'root',
+          group  => 'root',
+          mode   => '0644',
+          source => "puppet:///modules/ffnord/etc/openvpn/${src}",
+          notify => Service['openvpn@anonvpn'],
+        }
+      }
+      $config_file = "${provider_dir}/${provider}.conf"
+    }
+  }
+
+  file { '/etc/openvpn/anonvpn.conf':
+    ensure  => link,
+    target  => $config_file,
+    require => File['/etc/openvpn/anonvpn-up.sh'],
+    notify  => Service['openvpn@anonvpn'],
+  }
+
+  service { 'openvpn@anonvpn':
     ensure  => running,
-    hasrestart => true,
-    require => Package['openvpn'],
-    notify => Class['ffnord::vpn'];
-  }
-  package { 'openvpn':
-    ensure => installed;
+    enable  => true,
+    require => Package[$package_name],
   }
 
-  class { 'ffnord::vpn': }
-  ffnord::monitor::nrpe::check_command {
-    'openvpn_anonvpn':
-      command => '/usr/lib/nagios/plugins/check_procs -c 1:1 -w 1:1 -C openvpn -a "ovpn-anonvpn"';
+  file { '/etc/iptables.d/910-Masquerade-tun-anonvpn':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => "ip4tables -t nat -A POSTROUTING -o tun-anonvpn -j MASQUERADE\n",
+    require => File['/etc/iptables.d'],
+  }
+
+  ffnord::firewall::forward { 'tun-anonvpn':
+    chain => 'mesh',
   }
 
   ffnord::monitor::vnstat::device { 'tun-anonvpn': }
 
-  ffnord::firewall::forward { 'tun-anonvpn':
-    chain => 'mesh'
-  }
-
-  # Define Firewall rule for masquerade
-  file {
-  '/etc/iptables.d/910-Masquerade-tun-anonvpn':
-    ensure => file,
-    owner => 'root',
-    group => 'root',
-    mode => '0644',
-    content => 'ip4tables -t nat -A POSTROUTING -o tun-anonvpn -j MASQUERADE',
-    require => [File['/etc/iptables.d/']];
-  '/etc/openvpn/anonvpn-up.sh':
-    ensure => file,
-    owner => 'root',
-    group => 'root',
-    mode => '0755',
-    source => 'puppet:///modules/ffnord/etc/openvpn/anonvpn-up.sh',
-    require => [Package['openvpn']];
-  }
-}
-
-#
-# generic openvpn profile
-#
-# Setup an openvpn provfile based on a given directory. The directory
-# should provide all needed certificates and configuration. The configuration
-# file need to be named "${name}.conf", should be compatible with being
-# places in "/etc/openvpn/${name}/" and create an tun device tun-anonvpn.
-#
-# To be conform with the overall setup the configuration file should also 
-# include following lines:
-#
-# script-security 2
-# route-noexec
-# up anonvpn-up.sh
-#
-class ffnord::vpn::provider::generic (
-  $name,   # name of the vpn service
-  $config, # src directory with configuration, keys etc.
-) {
-  include ffnord::vpn::provider
-
-  file{
-    "/etc/openvpn/${name}/":
-      ensure => directory,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      source => $config,
-      recurse => true,
-      require => [Package['openvpn']];
-    '/etc/openvpn/anonvpn.conf':
-      ensure => link,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      target => "/etc/openvpn/${name}/${name}.conf",
-      require => [
-        File["/etc/openvpn/${name}"],
-        Package['openvpn'],
-      ],
-      notify => [Service['openvpn']];
-  }
-}
-
-class ffnord::vpn::provider::hideio (
-  $openvpn_server,
-  $openvpn_port,
-  $openvpn_user,
-  $openvpn_password,
-) {
-  include ffnord::vpn::provider
-
-  file {
-    '/etc/openvpn/anonvpn.conf':
-      ensure => link,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      target => '/etc/openvpn/hideio/hideio.conf',
-      require => [
-        File['/etc/openvpn/hideio/hideio.conf'],
-        File['/etc/openvpn/hideio/password'],
-        File['/etc/openvpn/hideio/TrustedRoot.pem'],
-        File['/etc/openvpn/anonvpn-up.sh'],
-        Package['openvpn'],
-      ],
-      notify => [Service['openvpn']];
-    '/etc/openvpn/hideio':
-      ensure => directory,
-      owner => 'root',
-      group => 'root',
-      mode => '0755',
-      require => [Package['openvpn']];
-    '/etc/openvpn/hideio/hideio.conf':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      content => template('ffnord/etc/openvpn/hideio.conf.erb'),
-      require => [File['/etc/openvpn/hideio'],Package['openvpn']];
-    '/etc/openvpn/hideio/password':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0640',
-      content => template('ffnord/etc/openvpn/password.erb'),
-      require => [File['/etc/openvpn/hideio']];
-    '/etc/openvpn/hideio/TrustedRoot.pem':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      source => 'puppet:///modules/ffnord/etc/openvpn/hideio.root.pem',
-      require => [File['/etc/openvpn/hideio']];
-  }
-}
-
-class ffnord::vpn::provider::pia (
-  $openvpn_server,
-  $openvpn_port,
-  $openvpn_user,
-  $openvpn_password,
-) {
-  include ffnord::vpn::provider
-
-  file {
-    '/etc/openvpn/anonvpn.conf':
-      ensure => link,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      target => '/etc/openvpn/pia/pia.conf',
-      require => [
-        File['/etc/openvpn/pia/pia.conf'],
-        File['/etc/openvpn/pia/password'],
-        File['/etc/openvpn/pia/ca.rsa.2048.crt'],
-        File['/etc/openvpn/pia/crl.rsa.2048.pem'],
-        File['/etc/openvpn/anonvpn-up.sh'],
-        Package['openvpn'],
-      ],
-      notify => [Service['openvpn']];
-    '/etc/openvpn/pia':
-      ensure => directory,
-      owner => 'root',
-      group => 'root',
-      mode => '0755',
-      require => [Package['openvpn']];
-    '/etc/openvpn/pia/pia.conf':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      content => template('ffnord/etc/openvpn/pia.conf.erb'),
-      require => [File['/etc/openvpn/pia'],Package['openvpn']];
-    '/etc/openvpn/pia/password':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0640',
-      content => template('ffnord/etc/openvpn/password.erb'),
-      require => [File['/etc/openvpn/pia']];
-    '/etc/openvpn/pia/ca.rsa.2048.crt':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      source => 'puppet:///modules/ffnord/etc/openvpn/ca.rsa.2048.crt',
-      require => [File['/etc/openvpn/pia']];
-    '/etc/openvpn/pia/crl.rsa.2048.pem':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      source => 'puppet:///modules/ffnord/etc/openvpn/crl.rsa.2048.pem',
-      require => [File['/etc/openvpn/pia']];
+  @ffnord::monitor::nrpe::check_command { 'openvpn_anonvpn':
+    command => 'check_procs -c 1:1 -w 1:1 -C openvpn -a anonvpn',
   }
 }

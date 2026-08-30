@@ -1,123 +1,136 @@
+# @summary The tinc daemon of the ICVPN.
+#
+# @param tinc_name
+#   Name of this host in the icvpn repository.
+# @param private_key
+#   RSA private key of this host (PEM).
+# @param ipv4_address
+#   Address of this host in the IPv4 transfer network.
+# @param ipv6_address
+#   Address of this host in the IPv6 transfer network.
+# @param package_name
+#   Package providing tinc.
+#
+# @api private
 class ffnord::tinc (
-  $tinc_name,
-  $tinc_keyfile,
-
-  $icvpn_ipv4_address,
-  $icvpn_ipv6_address,
+  String[1] $tinc_name,
+  Ffnord::Secret $private_key,
+  Stdlib::IP::Address::V4::Nosubnet $ipv4_address,
+  Stdlib::IP::Address::V6::Nosubnet $ipv6_address,
+  String[1] $package_name,
 ) {
-  if($::lsbdistcodename=='wheezy'){
-    package {
-      'tinc':
-        ensure => installed,
-        require => [
-          File['/etc/apt/preferences.d/tinc'],
-          Apt::Source['debian-backports']
-        ];
-    }
-  } else {
-    package {
-      'tinc':
-        ensure => installed,
-    }
+  assert_private()
+
+  $key = $private_key ? {
+    Sensitive => $private_key.unwrap,
+    default   => $private_key,
   }
 
-  service {
-    'tinc':
-      ensure => running,
-      enable => true,
-      require => [
-        Package['tinc'],
-        File['/etc/tinc/icvpn/tinc.conf'],
-        File_line['icvpn-auto-boot']
-      ],
-      subscribe => File['/etc/tinc/icvpn/tinc.conf'];
+  package { $package_name:
+    ensure => installed,
   }
 
-  ffnord::monitor::nrpe::check_command  {
-    'tinc_icvpn':
-      command => '/usr/lib/nagios/plugins/check_procs -c 1:1 -w 1:1 -C tincd -a "-n icvpn"';
-  }
-
-  file {
-    '/etc/tinc/icvpn/tinc.conf':
-      ensure  => file,
-      content => template('ffnord/etc/tinc/icvpn/tinc.conf.erb'),
-      require => Vcsrepo['/etc/tinc/icvpn/'];
-    '/etc/tinc/icvpn/rsa_key.priv':
-      ensure  => file,
-      source  => $tinc_keyfile,
-      require => Vcsrepo['/etc/tinc/icvpn/'];
-    '/etc/tinc/icvpn/tinc-up':
-      ensure  => file,
-      content => template('ffnord/etc/tinc/icvpn/tinc-up.erb'),
-      require => Vcsrepo['/etc/tinc/icvpn/'],
-      mode => '0755';
-    '/etc/tinc/icvpn/tinc-down':
-      ensure  => file,
-      content => template('ffnord/etc/tinc/icvpn/tinc-down.erb'),
-      require => Vcsrepo['/etc/tinc/icvpn/'],
-      mode => '0755';
-    '/etc/tinc/icvpn/.git/hooks/post-merge':
-      ensure => link,
-      target => '/etc/tinc/icvpn/scripts/post-merge',
-      require => Vcsrepo['/etc/tinc/icvpn/'],
-      mode => '0755';
-  }
-  if($::lsbdistcodename=='wheezy') {
-    file {
-    '/etc/apt/preferences.d/tinc':
-      ensure => file,
-      mode => '0644',
-      owner => root,
-      group => root,
-      source => 'puppet:///modules/ffnord/etc/apt/preferences.d/tinc';
-    }
-  }
-
-  file_line {
-    'icvpn-auto-boot':
-      path => '/etc/tinc/nets.boot',
-      line => 'icvpn',
-      require => Package['tinc'];
-  }
-
-  vcsrepo { '/etc/tinc/icvpn/':
+  vcsrepo { '/etc/tinc/icvpn':
     ensure   => present,
     provider => git,
     source   => 'https://github.com/freifunk/icvpn.git',
-    require => Package['tinc']
+    require  => Package[$package_name],
   }
 
-  ffnord::etckeeper::ignore {
-    '/etc/tinc/icvpn/':
+  file { '/etc/tinc/icvpn/tinc.conf':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => epp('ffnord/tinc/tinc.conf.epp', { 'tinc_name' => $tinc_name }),
+    require => Vcsrepo['/etc/tinc/icvpn'],
   }
 
-  cron {
-    'update-icvpn':
-      command => 'cd /etc/tinc/icvpn/ && git pull -q',
-      user    => root,
-      minute  => '0',
-      hour    => '6',
-      require => Vcsrepo['/etc/tinc/icvpn/'];
+  file { '/etc/tinc/icvpn/rsa_key.priv':
+    ensure    => file,
+    owner     => 'root',
+    group     => 'root',
+    mode      => '0600',
+    show_diff => false,
+    content   => Sensitive($key),
+    require   => Vcsrepo['/etc/tinc/icvpn'],
   }
 
-  exec { 'update-icvpn-once':
+  file { '/etc/tinc/icvpn/tinc-up':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    content => epp('ffnord/tinc/tinc-up.epp', {
+      'ipv4_address' => $ipv4_address,
+      'ipv6_address' => $ipv6_address,
+    }),
+    require => Vcsrepo['/etc/tinc/icvpn'],
+  }
+
+  file { '/etc/tinc/icvpn/tinc-down':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    content => epp('ffnord/tinc/tinc-down.epp', {
+      'ipv4_address' => $ipv4_address,
+      'ipv6_address' => $ipv6_address,
+    }),
+    require => Vcsrepo['/etc/tinc/icvpn'],
+  }
+
+  # The repository ships a hook that regenerates ConnectTo statements.
+  file { '/etc/tinc/icvpn/.git/hooks/post-merge':
+    ensure  => link,
+    target  => '/etc/tinc/icvpn/scripts/post-merge',
+    require => Vcsrepo['/etc/tinc/icvpn'],
+  }
+
+  exec { 'ffnord-icvpn-post-merge':
     command => '/etc/tinc/icvpn/scripts/post-merge',
-    cwd => '/etc/tinc/icvpn',
-    unless => '/bin/grep -c ConnectTo /etc/tinc/icvpn/tinc.conf',
-    require => Vcsrepo['/etc/tinc/icvpn/'],
+    cwd     => '/etc/tinc/icvpn',
+    unless  => '/bin/grep -q ConnectTo /etc/tinc/icvpn/tinc.conf',
+    require => File['/etc/tinc/icvpn/tinc.conf'],
+  }
+
+  service { 'tinc@icvpn':
+    ensure    => running,
+    enable    => true,
+    require   => Exec['ffnord-icvpn-post-merge'],
+    subscribe => File[
+      '/etc/tinc/icvpn/tinc.conf',
+      '/etc/tinc/icvpn/rsa_key.priv',
+      '/etc/tinc/icvpn/tinc-up',
+      '/etc/tinc/icvpn/tinc-down',
+    ],
+  }
+
+  cron { 'update-icvpn':
+    command => 'cd /etc/tinc/icvpn && git pull -q',
+    user    => 'root',
+    minute  => '0',
+    hour    => '6',
+    require => Vcsrepo['/etc/tinc/icvpn'],
   }
 
   ffnord::firewall::device { 'icvpn':
-    chain => 'mesh'
+    chain => 'mesh',
   }
 
   ffnord::firewall::forward { 'icvpn':
-    chain => 'mesh'
+    chain => 'mesh',
   }
 
   ffnord::firewall::service { 'tincd':
-    ports  => ['655'],
-    chains => ['wan']
+    ports  => [655],
+    protos => ['tcp', 'udp'],
+    chains => ['wan'],
+  }
+
+  @ffnord::etckeeper::ignore { '/etc/tinc/icvpn': }
+
+  @ffnord::monitor::nrpe::check_command { 'tinc_icvpn':
+    command => 'check_procs -c 1:1 -w 1:1 -C tincd -a "-n icvpn"',
   }
 }

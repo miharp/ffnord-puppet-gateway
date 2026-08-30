@@ -1,83 +1,46 @@
-define ffnord::fastd( $mesh_code,
-  $mesh_interface, # may not be more than 10 characters
-  $mesh_mac,
-  $mesh_hop_penalty = 60, # hop penalty for batman advanced
-  $vpn_mac,
-  $mesh_mtu = 1280,
-  $fastd_secret,
-  $fastd_port,
-  $fastd_peers_git,
-  $fastd_verify = ''
+# @summary Install fastd and the helpers shared by all instances.
+#
+# @param package_name
+#   Package providing fastd.
+#
+# @api private
+class ffnord::fastd (
+  String[1] $package_name,
 ) {
-  #validate_re($mesh_mac, '^de:ad:be:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}$')
+  assert_private()
 
-  include ffnord::resources::fastd
-  include ffnord::resources::fastd::auto_fetch_keys
-
-  ffnord::monitor::nrpe::check_command {
-    "fastd_${mesh_interface}":
-      command => "/usr/lib/nagios/plugins/check_procs -c 1:1 -w 1:1 -C fastd -a \"${mesh_interface}-mvpn\"";
+  package { $package_name:
+    ensure => installed,
   }
 
-  ffnord::monitor::zabbix::check_script {
-    "${mesh_interface}_fastdcons":
-      mesh_code  => $mesh_code,
-      scriptname => 'fastd_connections',
-      sudo       => true;
-    "${mesh_interface}_fastdcons6":
-      mesh_code  => $mesh_code,
-      scriptname => 'fastd_connections6',
-      sudo       => true;
-  }
-
-  file {
-  "/etc/fastd/${mesh_interface}-mvpn/":
-    ensure  =>directory,
-    require => Package[ffnord::resources::fastd];
-  "/etc/fastd/${mesh_interface}-mvpn/fastd.conf":
-    ensure  => file,
-    notify  => Service[ffnord::resources::fastd],
-    content => template('ffnord/etc/fastd/fastd.conf.erb');
-  "/etc/fastd/${mesh_interface}-mvpn/secret.conf":
-    ensure => file,
-    source => $fastd_secret,
-    mode   => '0600',
-  }
-  if ! defined(Ffnord::Batman-Adv["ffnord_batman_adv_${mesh_code}"]) {
-      ffnord::batman-adv { "ffnord_batman_adv_${mesh_code}":
-        mesh_code        => $mesh_code,
-        mesh_hop_penalty => $mesh_hop_penalty;
-      }
-  }
-  vcsrepo { "/etc/fastd/${mesh_interface}-mvpn/peers":
-    ensure   => present,
-    provider => git,
-    require  => Ffnord::Batman-adv["ffnord_batman_adv_${mesh_code}"],
-    source   => $fastd_peers_git,
-    notify   => Class[ffnord::resources::fastd::auto_fetch_keys];
-  } ->
-  ffnord::firewall::service { "fastd-${mesh_interface}":
-    ports  => [$fastd_port],
-    protos => ['udp'],
-    chains => ['wan']
-  }
-
-  file {
-  "/etc/fastd/${mesh_interface}-mvpn/peers/.git/hooks/post-merge":
-    ensure  => file,
+  file { '/etc/fastd':
+    ensure  => directory,
     owner   => 'root',
     group   => 'root',
     mode    => '0755',
-    content => "#!/bin/sh\n/usr/local/bin/update-fastd-keys reload",
-    require => Vcsrepo["/etc/fastd/${mesh_interface}-mvpn/peers"];
+    require => Package[$package_name],
   }
 
-  file_line {
-  "root_bashrc_fastd_query_${mesh_interface}":
-    path => '/root/.bashrc',
-    line => "alias fastd-query-${mesh_interface}='FASTD_SOCKET=/var/run/fastd-status.${mesh_interface}.sock fastd-query'"
+  file {
+    default:
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0755',
+      require => Class['ffnord::install'],
+    ;
+    '/usr/local/bin/fastd-query':
+      source => 'puppet:///modules/ffnord/usr/local/bin/fastd-query',
+    ;
+    '/usr/local/bin/update-fastd-keys':
+      source => 'puppet:///modules/ffnord/usr/local/bin/update-fastd-keys',
+    ;
   }
 
-  ffnord::etckeeper::ignore { "/etc/fastd/${mesh_interface}-mvpn/peers/": }
-
+  cron { 'update-fastd-keys':
+    command => '/usr/local/bin/update-fastd-keys pull',
+    user    => 'root',
+    minute  => '*/5',
+    require => File['/usr/local/bin/update-fastd-keys'],
+  }
 }

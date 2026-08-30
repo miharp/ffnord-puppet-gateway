@@ -1,17 +1,14 @@
-#!/bin/bash /usr/local/include/ffnord-update.common 
-
-# CONFIGURE THIS TO YOUR PEER DIRECTORY
-FASTD_ROOT=/etc/fastd/
+#!/bin/bash /usr/local/include/ffnord-update.common
+# Pull the peer repositories of all fastd instances and reload fastd.
 
 pull() {
-  for FASTD_PEER in $(find ${FASTD_ROOT} -type d -name peers); do
-    if [ -d "${FASTD_PEER}/.git" ] ; then
-      cd "$FASTD_PEER"
-      git pull -q
+  for peers in $(find /etc/fastd -type d -name peers); do
+    if [ -d "${peers}/.git" ]; then
+      cd "$peers" && git pull -q
     fi
-  done 
+  done
 }
 
 reload() {
-  pkill -HUP -x fastd 
+  pkill -HUP -x fastd
 }

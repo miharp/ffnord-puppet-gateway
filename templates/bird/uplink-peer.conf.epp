@@ -1,0 +1,6 @@
+<%- | String $name, String $local_ip, String $remote_ip, Integer $remote_as | -%>
+# Managed by Puppet (ffnord): IPv4 uplink <%= $name %>
+protocol bgp uplink_<%= regsubst($name, '[^A-Za-z0-9_]', '_', 'G') %> from uplink {
+  source address <%= $local_ip %>;
+  neighbor <%= $remote_ip %> as <%= $remote_as %>;
+}

@@ -1,32 +1,19 @@
-class ffnord::mosh {
+# @summary Install mosh and open its port range on the WAN zone.
+#
+# @param package_name
+#   Package providing mosh.
+class ffnord::mosh (
+  String[1] $package_name,
+) {
+  include ffnord
 
-  require ffnord::resources::repos
-  if($::lsbdistcodename=='wheezy'){
-    package { 'mosh':
-      ensure => installed,
-      require => [
-        File['/etc/apt/preferences.d/mosh'],
-        Apt::Source['debian-backports']
-      ];
-    }
-
-    file {
-    '/etc/apt/preferences.d/mosh':
-      ensure => file,
-      mode => '0644',
-      owner => root,
-      group => root,
-      source => 'puppet:///modules/ffnord/etc/apt/preferences.d/mosh';
-    }
-  } else {
-    package {
-      'mosh':
-        ensure => installed;
-    }
+  package { $package_name:
+    ensure => installed,
   }
+
   ffnord::firewall::service { 'mosh':
     protos => ['udp'],
     ports  => ['60000-61000'],
-    chains => ['wan']
+    chains => ['wan'],
   }
 }

@@ -1,146 +1,137 @@
 #!/bin/bash
+# Decide whether this host may act as a batman-adv gateway.
+#
+# Runs every minute from cron. The gateway mode is switched off while the
+# host is in maintenance mode, while the uplink interface is missing for
+# too long or while too many of the control addresses do not answer
+# pings. DHCP and router advertisements follow the gateway mode.
+#
+# Settings are read from /etc/ffnord:
+#   GW_CONTROL_IP  bash array of addresses to ping
+#   GW_INTERFACE   uplink interface that has to exist (optional)
+#   GW_SERVICE     systemd unit that is started when inactive (optional)
 
 shopt -s nullglob
 
-
+# shellcheck disable=SC1091
 . /etc/ffnord
 
-MAINTENANCE=${MAINTENANCE:-0}
-# Interface to watch at
-GW_INTERFACE=${GW_INTERFACE:-"tun-anonvpn"}
-# Maximum minutes until interface missing has effect
+STATE_DIR=/var/lib/ffnord
+MAINTENANCE=$(cat "$STATE_DIR/maintenance" 2>/dev/null || echo 0)
+GW_INTERFACE=${GW_INTERFACE:-}
+GW_SERVICE=${GW_SERVICE:-}
+GW_CONTROL_IP=("${GW_CONTROL_IP[@]}")
+# Minutes the uplink interface may be missing before going into maintenance
 MAX_INTERFACE_MISSING=${MAX_INTERFACE_MISSING:-10}
-# Maximum packet loss tolerated in percent
+# Tolerated packet loss in percent
 MAX_PKT_LOSS=${MAX_PKT_LOSS:-50}
-# Maximum minutes continued intolerable packet loss until effect  
+# Minutes of intolerable packet loss before switching the gateway mode off
 MAX_PKT_LOSS_EXCEED=${MAX_PKT_LOSS_EXCEED:-2}
 
-# State keeping files
-INTERFACE_MISSING_STATE="/tmp/chkgw-interface-missing"
-PKT_LOSS_EXCEEDED_STATE="/tmp/chkgw-pktloss-exceeded"
+INTERFACE_MISSING_STATE="$STATE_DIR/chkgw-interface-missing"
+PKT_LOSS_EXCEEDED_STATE="$STATE_DIR/chkgw-pktloss-exceeded"
+GATEWAY_SERVICES=(isc-dhcp-server radvd)
 
-ping_test(){
-    local CONTROL_IPs=( ${1:-"${GW_CONTROL_IP[@]}"} )
-    ping_loss="${#CONTROL_IPs[@]}"
-    for CONTROL_IP in "${CONTROL_IPs[@]}"; do
-      ping -q -m 1 "$CONTROL_IP" -c 1 -i 1 -W 1 >/dev/null 2>&1
-      if [[ $? -eq 0 ]]; then
-        ping_loss=$(( ping_loss - 1 ))
-      fi
-    done
+mkdir -p "$STATE_DIR"
+
+log() {
+  logger -t check-gateway -p "daemon.$1" -s "$2"
 }
- 
+
+mesh_interfaces() {
+  ip -o link show type batadv | awk -F': ' '{ print $2 }'
+}
+
+gw_mode() {
+  batctl meshif "$1" gw_mode | awk '{ print $1 }'
+}
+
+# Counts the control addresses that do not answer.
+ping_loss() {
+  local loss=${#GW_CONTROL_IP[@]}
+  for ip in "${GW_CONTROL_IP[@]}"; do
+    if ping -q -c 1 -W 1 "$ip" > /dev/null 2>&1; then
+      loss=$(( loss - 1 ))
+    fi
+  done
+  echo "$loss"
+}
+
+NEW_STATE=
+
 if [[ $MAINTENANCE -eq 0 ]]; then
+  # Packets marked by the firewall are routed via the mesh table.
+  ip rule | grep -q 'pref 32000\|^32000:' || ip rule add from all fwmark 0x1 table 42 preference 32000
+  ip rule | grep -q 'pref 32001\|^32001:' || ip rule add from all fwmark 0x1 unreachable preference 32001
 
-    # ensure that we have the appropriate rules
-    /sbin/ip rule | grep 32000 > /dev/null 2>&1
-    if [[ $? -ne 0 ]]
-    then
-        /sbin/ip rule add from all fwmark 0x1 table 42 preference 32000
-    fi
-
-    /sbin/ip rule | grep 32001 > /dev/null 2>&1
-    if [[ $? -ne 0 ]]
-    then
-        /sbin/ip rule add from all fwmark 0x1 unreachable preference 32001
-    fi
-
-    # check for interface
-    /sbin/ip link show dev "${GW_INTERFACE}" > /dev/null 2>&1 
-    if [[ $? -gt 0 ]] 
-    then
-       INTERFACE_MISSING=$(cat "$INTERFACE_MISSING_STATE" 2>/dev/null || echo 0)
-       echo $(( INTERFACE_MISSING + 1)) > "$INTERFACE_MISSING_STATE"
-       logger -t check-gateway -p daemon.info "Interface $GW_INTERFACE does not exist, for $INTERFACE_MISSING minutes."
-       if [[ "$INTERFACE_MISSING" -gt "$MAX_INTERFACE_MISSING" ]] 
-       then 
-         logger -t check-gatway -p daemon.info -s "Interface $GW_INTERFACE does not exist, for longer than $MAX_INTERFACE_MISSING. Going into maintenance."
-         /usr/local/bin/maintenance on
-         exit 1
-       fi
-    else 
-      echo 0 > "${INTERFACE_MISSING_STATE}"
-    fi
-
-    # check for service
-    if [[ "$(/usr/bin/pgrep -fc openvpn > /dev/null)" -gt 0 ]]
-    then
-      logger -t check-gateway -p daemon.info -s "Can't find running openvpn service, enforce start"
-      /usr/sbin/service openvpn start
-    fi
-
-    # ping check
-    logger -t check-gateway -p daemon.info "Trying to get a replies from ${GW_CONTROL_IP[@]} ..."
-
-    ping_test
-
-    PKT_LOSS=$(( 100 * ping_loss / ${#GW_CONTROL_IP} )) 
-    if [[ "$PKT_LOSS" -lt "$MAX_PKT_LOSS" ]]
-    then
-        logger -t check-gateway -p daemon.info "Messured ${PKT_LOSS}% packet loss, so everything seems to be in order."
-        NEW_STATE=server
-        echo 0 > "$PKT_LOSS_EXCEEDED_STATE"
+  if [[ -n $GW_INTERFACE ]]; then
+    if ip link show dev "$GW_INTERFACE" > /dev/null 2>&1; then
+      echo 0 > "$INTERFACE_MISSING_STATE"
     else
-        PKT_LOSS_EXCEEDED=$(cat "$PKT_LOSS_EXCEEDED_STATE" 2>/dev/null || echo 0)
-        echo $(( PKT_LOSS_EXCEEDED + 1 )) > "$PKT_LOSS_EXCEEDED_STATE"
-        if [[ "$PKT_LOSS_EXCEEDED" -gt "$MAX_PKT_LOSS_EXCEED" ]] 
-        then
-          logger -t check-gateway -p daemon.err "Measured ${PKT_LOSS}% packet loss, so there seems to be a problem, deactivating gateway mode."
-          NEW_STATE=off
-        else
-          logger -t check-gateway -p daemon.err "Measured ${PKT_LOSS}% packet loss, so there seems to be a problem, for $PKT_LOSS_EXCEEDED minutes."
-        fi
+      missing=$(cat "$INTERFACE_MISSING_STATE" 2>/dev/null || echo 0)
+      missing=$(( missing + 1 ))
+      echo "$missing" > "$INTERFACE_MISSING_STATE"
+      log info "Interface $GW_INTERFACE does not exist for $missing minutes."
+      if [[ $missing -gt $MAX_INTERFACE_MISSING ]]; then
+        log err "Interface $GW_INTERFACE missing for more than $MAX_INTERFACE_MISSING minutes, going into maintenance."
+        /usr/local/bin/maintenance on
+        exit 1
+      fi
     fi
+  fi
 
+  if [[ -n $GW_SERVICE ]] && ! systemctl is-active --quiet "$GW_SERVICE"; then
+    log warning "$GW_SERVICE is not running, starting it."
+    systemctl start "$GW_SERVICE"
+  fi
+
+  if [[ ${#GW_CONTROL_IP[@]} -gt 0 ]]; then
+    loss=$(ping_loss)
+    pkt_loss=$(( 100 * loss / ${#GW_CONTROL_IP[@]} ))
+    if [[ $pkt_loss -lt $MAX_PKT_LOSS ]]; then
+      NEW_STATE=server
+      echo 0 > "$PKT_LOSS_EXCEEDED_STATE"
+    else
+      exceeded=$(cat "$PKT_LOSS_EXCEEDED_STATE" 2>/dev/null || echo 0)
+      exceeded=$(( exceeded + 1 ))
+      echo "$exceeded" > "$PKT_LOSS_EXCEEDED_STATE"
+      if [[ $exceeded -gt $MAX_PKT_LOSS_EXCEED ]]; then
+        log err "Measured ${pkt_loss}% packet loss for $exceeded minutes, deactivating gateway mode."
+        NEW_STATE=off
+      else
+        log warning "Measured ${pkt_loss}% packet loss for $exceeded minutes."
+      fi
+    fi
+  else
+    NEW_STATE=server
+  fi
 else
-    NEW_STATE=off
+  NEW_STATE=off
 fi
 
-for MESH in /sys/class/net/*/mesh; do
-OLD_STATE="$(cat "${MESH}/gw_mode")"
-NEW_STATE="${NEW_STATE:-"$OLD_STATE"}"
-[ "$OLD_STATE" == "$NEW_STATE" ] && continue
-    echo "$NEW_STATE" > "$MESH/gw_mode"
-    logger -t check-gateway -p daemon.notice -s "batman gateway mode changed to $NEW_STATE"
-
-    # Check whether gateway modus has been deactivated
-    if [ "$NEW_STATE" == "off" ]; then
-        logger -t check-gateway -p daemon.notice -s "stopping isc-dhcp-server and radvd"
-        # Shutdown DHCP server to prevent renewal of leases
-        /usr/sbin/service isc-dhcp-server stop
-        # Shutdown RAdv server to prevent announcement of IPv6 routing prefixes
-        /usr/sbin/service radvd stop
-    fi
-
-    # Check whether gateway modus has been activated
-    if [ "$NEW_STATE" == "server" ]; then
-        logger -t check-gateway -p daemon.notice -s "starting isc-dhcp-server and radvd"
-        # Restart DHCP server
-        /usr/sbin/service isc-dhcp-server start
-        /usr/sbin/service radvd start
-    fi
-    exit 0
+for mesh in $(mesh_interfaces); do
+  old_state=$(gw_mode "$mesh")
+  state=${NEW_STATE:-$old_state}
+  [[ $old_state == "$state" ]] && continue
+  batctl meshif "$mesh" gw_mode "$state"
+  log notice "batman gateway mode of $mesh changed to $state"
 done
 
-if [ "$NEW_STATE" == "server" ]; then
-    for service in isc-dhcp-server radvd; do
-      /usr/sbin/service $service status > /dev/null 2>&1
-      if [[ $? -ne 0 ]]
-      then
-          logger -t check-gateway -p daemon.notice -s "restarting $service"
-          /usr/sbin/service $service restart
+case "$NEW_STATE" in
+  server)
+    for service in "${GATEWAY_SERVICES[@]}"; do
+      if ! systemctl is-active --quiet "$service"; then
+        log notice "starting $service"
+        systemctl start "$service"
       fi
     done
-fi
-if [ "$NEW_STATE" == "off" ]; then
-    for service in isc-dhcp-server radvd; do
-      /usr/sbin/service $service status > /dev/null 2>&1
-      if [[ $? -eq 0 ]]
-      then
-          logger -t check-gateway -p daemon.notice -s "stopping $service"
-          /usr/sbin/service $service stop
+    ;;
+  off)
+    for service in "${GATEWAY_SERVICES[@]}"; do
+      if systemctl is-active --quiet "$service"; then
+        log notice "stopping $service"
+        systemctl stop "$service"
       fi
     done
-fi
-
-# vim: noai:ts=4:sw=4:ff=unix:ft=text:fdm=marker
+    ;;
+esac

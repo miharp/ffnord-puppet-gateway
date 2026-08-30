@@ -1,49 +1,51 @@
-define ffnord::radvd (
-    $mesh_ipv6_address,
-    $mesh_ipv6_prefix,
-    $mesh_ipv6_prefixlen
-  ) {
+# @summary Router advertisements for the mesh networks.
+#
+# `ffnord::radvd::interface` adds one section per mesh bridge. While the
+# host is in maintenance mode the service is kept stopped.
+#
+# @param package_name
+#   Package providing radvd.
+# @param service_name
+#   Service name of radvd.
+#
+# @api private
+class ffnord::radvd (
+  String[1] $package_name,
+  String[1] $service_name,
+) {
+  assert_private()
 
-  include ffnord::radvd::base
-  include ffnord::resources::radvd
-
-  $interface = $name
-
-  File['/etc/radvd.conf.d']
-  ->
-  file {
-  "/etc/radvd.conf.d/interface-${name}.conf":
-    ensure => file,
-    content => template('ffnord/etc/radvd.conf.erb');
-  }
-  ->
-  Class[ffnord::resources::radvd]
-  ->
-  Service[radvd]
-}
-
-class ffnord::radvd::base () {
-
-  ffnord::monitor::nrpe::check_command {
-    'radvd':
-      command => '/usr/lib/nagios/plugins/check_procs -w 2:2 -c 2:2 -C radvd';
+  $service_ensure = $facts['ffnord_maintenance'] ? {
+    true    => 'stopped',
+    default => 'running',
   }
 
-  file {
-    '/etc/radvd.conf.d':
-      ensure => directory,
-      mode => '0755';
+  package { $package_name:
+    ensure => installed,
   }
-  package {
-    'radvd':
-      ensure => installed,
-      require => File['/etc/radvd.conf.d'];
+
+  concat { '/etc/radvd.conf':
+    ensure  => present,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    require => Package[$package_name],
+    notify  => Service[$service_name],
   }
-  service {
-    'radvd':
-      ensure => running,
-      enable => true,
-      hasrestart => true,
-      require => [File['/etc/radvd.conf.d'],Package['radvd']];
+
+  concat::fragment { 'ffnord-radvd-header':
+    target  => '/etc/radvd.conf',
+    order   => '01',
+    content => "# Managed by Puppet (ffnord)\n",
+  }
+
+  service { $service_name:
+    ensure  => $service_ensure,
+    enable  => true,
+    require => Package[$package_name],
+  }
+
+  @ffnord::monitor::nrpe::check_command { 'radvd':
+    command => 'check_procs -w 2:2 -c 2:2 -C radvd',
   }
 }

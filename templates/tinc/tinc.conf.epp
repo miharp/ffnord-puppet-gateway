@@ -1,0 +1,8 @@
+<%- | String $tinc_name | -%>
+# Managed by Puppet (ffnord); ConnectTo statements are appended by scripts/post-merge
+Name = <%= $tinc_name %>
+PrivateKeyFile = /etc/tinc/icvpn/rsa_key.priv
+Mode = Switch
+PingTimeout = 30
+Port = 655
+Hostnames = yes

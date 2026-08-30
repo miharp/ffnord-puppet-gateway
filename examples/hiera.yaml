@@ -1,0 +1,29 @@
+# The same gateway as init.pp, configured through Hiera with `include ffnord`.
+---
+ffnord::router_id: 10.35.0.1
+ffnord::icvpn_as: 65035
+ffnord::wan_devices:
+  - eth0
+ffnord::gw_control_ips:
+  - 9.9.9.9
+  - 1.1.1.1
+ffnord::meshes:
+  ffgc:
+    mesh_name: Freifunk Gotham City
+    mesh_as: 65035
+    mesh_mac: 'de:ad:be:ef:de:ad'
+    vpn_mac: 'de:ad:be:ff:de:ad'
+    range_ipv4: 10.35.0.0/16
+    mesh_ipv4: 10.35.0.1/19
+    mesh_ipv6: 'fd35:f308:a922::ff00/64'
+    mesh_peerings:
+      gc-gw1:
+        ipv4: 10.35.5.1
+        ipv6: 'fd35:f308:a922::ff01'
+    fastd_peers_git: https://git.example.net/ffgc/peers.git
+    fastd_secret: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    fastd_port: 11280
+    dhcp_ranges:
+      - 10.35.0.2 10.35.0.254
+    dns_servers:
+      - 10.35.5.1

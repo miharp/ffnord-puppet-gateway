@@ -1,146 +1,100 @@
+# @summary IPv4 uplink via GRE tunnels and BGP.
+#
+# Mesh traffic is NATed to `nat_network` on a dummy interface and sent
+# through one or more GRE tunnels (`ffnord::uplink::tunnel`) whose remote
+# ends announce a default route via BGP into kernel table 42. Requires
+# `ffnord::bird_ipv4_manage`. Mutually exclusive with `ffnord::vpn`. See
+# https://wiki.freifunk.net/Freifunk_Hamburg/IPv4Uplink.
+#
+# @example
+#   class { 'ffnord::uplink':
+#     nat_network    => '198.51.100.8/29',
+#     tunnel_network => '192.0.2.0/24',
+#     tunnels        => {
+#       'hamburg1' => {
+#         local_public_ip  => '203.0.113.5',
+#         remote_public_ip => '203.0.113.99',
+#         local_ipv4       => '192.0.2.2/30',
+#         remote_ip        => '192.0.2.1',
+#         remote_as        => 65001,
+#       },
+#     },
+#   }
+#
+# @param nat_network
+#   Public IPv4 network the mesh traffic is masqueraded to; its first
+#   address is configured on `dummy0`.
+# @param tunnel_network
+#   Network of the tunnel addresses, excluded from NAT.
+# @param tunnels
+#   GRE tunnels, keyed by name; the values are `ffnord::uplink::tunnel`
+#   parameters.
 class ffnord::uplink (
-  $gw_control_ip     = '8.8.8.8',     # Control ip addr 
-  $gw_bandwidth      = 54,            # How much bandwith we should have up/down per mesh interface
+  Stdlib::IP::Address::V4::CIDR $nat_network,
+  Stdlib::IP::Address::V4::CIDR $tunnel_network,
+  Hash[String[1], Hash] $tunnels = {},
 ) {
+  include ffnord
 
-  include ffnord::resources::ffnord
-  include ffnord::system::conntrack
-
-  class {
-    'ffnord::resources::checkgw':
-      gw_control_ip => $gw_control_ip,
-      gw_bandwidth => $gw_bandwidth,
-  }
-}
-
-class ffnord::uplink::ip (
-  $nat_network,
-  $tunnel_network,
-) inherits ffnord::params {
-
-  include ffnord::firewall
-  include ffnord::resources::network
-  include ffnord::bird4
-
-  $nat_ip = ip_address($nat_network)
-  $nat_netmask = ip_netmask($nat_network)
-
-  Exec { path => [ '/bin' ] }
-  kmod::load { 'dummy':
-    ensure => present,
+  unless $ffnord::bird_ipv4_manage {
+    fail('ffnord::uplink requires ffnord::bird_ipv4_manage')
   }
 
-  Class['ffnord::resources::network'] ->
-  file {
-    '/etc/network/interfaces.d/dummy0':
-      ensure => file,
-      content => template('ffnord/etc/network/uplink-dummy.erb');
-  } ->
-  exec {
-    'start_dummy_interface_0':
-      command => '/sbin/ifup dummy0',
-      unless  => "/bin/ip link show dev dummy0 | grep 'DOWN|dummy0' 2> /dev/null",
-      require => [
-        File_Line['/etc/iproute2/rt_tables'],
-        Class[ffnord::system::conntrack]
-      ];
+  $nat = ffnord::cidr($nat_network)
+
+  contain ffnord::checkgw
+
+  file { '/etc/network/interfaces.d/dummy0':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => epp('ffnord/network/uplink-dummy.epp', {
+      'nat_ip'      => $nat['address'],
+      'nat_netmask' => $nat['netmask'],
+    }),
+    require => Class['ffnord::config'],
+  }
+  ~> exec { 'ffnord-ifup-dummy0':
+    command     => '/sbin/ifup dummy0',
+    unless      => '/sbin/ip link show dev dummy0',
+    refreshonly => true,
   }
 
-  class { 'ffnord::uplink': }
-
-  # Define Firewall rule for masquerade
-  file {
-    '/etc/iptables.d/910-Masquerade-uplink':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      content => inline_template('ip4tables -t nat -A POSTROUTING -o uplink-+ ! -d <%=@tunnel_network%> -j SNAT --to <%=@nat_ip%>'),
-      require => [File['/etc/iptables.d/']];
-    '/etc/iptables.d/910-Clamp-mss':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0644',
-      content => 'ip4tables -I FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu',
-      require => [File['/etc/iptables.d/']];
+  file { '/etc/iptables.d/910-Masquerade-uplink':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => "ip4tables -t nat -A POSTROUTING -o uplink-+ ! -d ${tunnel_network} -j SNAT --to ${nat['address']}\n",
+    require => File['/etc/iptables.d'],
   }
 
-  file_line { 'bird-uplink-include':
-    path => '/etc/bird/bird.conf',
-    line => "include \"/etc/bird/bird.conf.d/uplink.conf\";",
-    require => File['/etc/bird/bird.conf'],
-    notify  => Service['bird'];
+  file { '/etc/iptables.d/910-Clamp-mss':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => "ip4tables -I FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu\n",
+    require => File['/etc/iptables.d'],
   }
 
-  file { '/etc/bird/bird.conf.d/uplink.conf':
-    mode => '0644',
-    content => template('ffnord/etc/bird/bird.uplink.conf.erb'),
-    require => [File['/etc/bird/bird.conf.d/'],Package['bird']],
-    notify  => [
-      File_line['bird-uplink-include'],
-      Service['bird']
-    ]
-  }
-}
-
-define ffnord::uplink::tunnel (
-  $local_public_ip,
-  $remote_public_ip,
-  $local_ipv4,
-  $tunnel_mtu = 1426,
-  $remote_ip,
-  $remote_as,
-) {
-
-  include ffnord::resources::network
-  include ffnord::firewall
-  include ffnord::bird4
-
-  $endpoint_name = $name
-  $local_ip = ip_address($local_ipv4)
-  $local_netmask = ip_netmask($local_ipv4)
-
-  Class['ffnord::resources::network'] ->
-  file {
-    "/etc/network/interfaces.d/uplink-${endpoint_name}":
-      ensure => file,
-      content => template('ffnord/etc/network/uplink-gre.erb');
-  } ->
-  exec {
-    "start_uplink_${endpoint_name}_interface":
-      command => "/sbin/ifup uplink-${endpoint_name}",
-      unless  => "/bin/ip link show dev uplink-${endpoint_name}' 2> /dev/null",
-      require => [
-        File_Line['/etc/iproute2/rt_tables'],
-        Class[ffnord::system::conntrack]
-      ];
+  file { '/etc/bird/ffnord.d/10-uplink.conf':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'bird',
+    mode    => '0640',
+    content => epp('ffnord/bird/uplink.conf.epp', {
+      'nat_network' => $nat_network,
+      'icvpn_as'    => $ffnord::icvpn_as,
+    }),
+    require => File['/etc/bird/ffnord.d'],
+    notify  => Service[$ffnord::bird::service_name],
   }
 
-  file_line { "bird-uplink-${endpoint_name}-include":
-    path => '/etc/bird/bird.conf.d/uplink.conf',
-    line => "include \"/etc/bird/bird.conf.d/uplink.${endpoint_name}.conf\";",
-    require => File['/etc/bird/bird.conf.d/uplink.conf'],
-    notify  => Service['bird'];
-  }
-
-  file { "/etc/bird/bird.conf.d/uplink.${endpoint_name}.conf":
-    mode => '0644',
-    content => template('ffnord/etc/bird/bird.uplink.peer.conf.erb'),
-    require => [File['/etc/bird/bird.conf.d/'],Package['bird']],
-    notify  => [
-      File_line['bird-uplink-include'],
-      Service['bird']
-    ]
-  }
-
-  ffnord::firewall::forward { "uplink-${name}":
-    chain => 'mesh'
-  }
-
-  ffnord::firewall::service { "gre-${name}":
-    protos => ['gre'],
-    source => $remote_public_ip,
-    chains => ['wan']
+  $tunnels.each |String $name, Hash $params| {
+    ffnord::uplink::tunnel { $name:
+      * => $params,
+    }
   }
 }

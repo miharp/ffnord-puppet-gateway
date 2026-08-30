@@ -1,145 +1,105 @@
-define ffnord::dhcpd (
-  $mesh_code,
+# @summary DHCP server for the mesh networks.
+#
+# The configuration is assembled from fragments: `ffnord::dhcpd::subnet`
+# adds a pool per mesh, `ffnord::dhcpd::static` includes static leases
+# from a git repository. While the host is in maintenance mode the
+# service is kept stopped.
+#
+# @param package_name
+#   Package providing the DHCP server.
+# @param service_name
+#   Service name of the DHCP server.
+# @param default_lease_time
+#   Default lease time in seconds.
+# @param max_lease_time
+#   Maximum lease time in seconds.
+#
+# @api private
+class ffnord::dhcpd (
+  String[1] $package_name,
+  String[1] $service_name,
+  Integer[1] $default_lease_time = 60,
+  Integer[1] $max_lease_time = 300,
+) {
+  assert_private()
 
-  $ipv4_address,
-  $ipv4_network,
-  $ipv4_netmask,
-
-  $ranges = [],
-  $dns_servers = [],
-  ) {
-
-  include ffnord::dhcpd::base
-  include ffnord::dhcpd::service
-
-  if $ranges != [] {
-
-    file { "/etc/dhcp/interface-${name}.conf":
-      ensure => file,
-      content => template('ffnord/etc/dhcp/interface.erb'),
-      require => [Package['isc-dhcp-server']],
-      notify => [Service['isc-dhcp-server']];
-    }
-
-    file_line { "ffnord::dhcpd::${name}-rule":
-      path => '/etc/dhcp/dhcpd.conf',
-      line => "include \"/etc/dhcp/interface-${name}.conf\";",
-      require => [File['/etc/dhcp/dhcpd.conf']],
-      notify => [Service['isc-dhcp-server']];
-    }
-
-    ffnord::monitor::zabbix::check_script {
-      "${mesh_code}_free_dhcppool":
-        mesh_code => $mesh_code,
-        scriptname => 'dhcp-pool-usage',
-        extra => 'free';
-      "${mesh_code}_used_dhcppool":
-        mesh_code => $mesh_code,
-        scriptname => 'dhcp-pool-usage',
-        extra => 'used';
-    }
-  }
-}
-
-class ffnord::dhcpd::base {
-
-  ffnord::monitor::nrpe::check_command {
-    'dhcpd':
-      command => '/usr/lib/nagios/plugins/check_procs -c 1:1 -w 1:1 -C dhcpd';
+  $service_ensure = $facts['ffnord_maintenance'] ? {
+    true    => 'stopped',
+    default => 'running',
   }
 
-  package {
-    'isc-dhcp-server':
-      ensure => 'installed';
+  package { $package_name:
+    ensure => installed,
   }
 
-  file {
-    '/etc/dhcp/dhcpd.conf':
-      ensure => file,
-      mode   => '0644',
-      owner  => 'root',
-      group  => 'root',
-      source => 'puppet:///modules/ffnord/etc/dhcp/dhcpd.conf',
-      require => [Package['isc-dhcp-server']],
-      notify => [Service['isc-dhcp-server']];
+  concat { '/etc/dhcp/dhcpd.conf':
+    ensure  => present,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    require => Package[$package_name],
+    notify  => Service[$service_name],
+  }
+
+  concat::fragment { 'ffnord-dhcpd-base':
+    target  => '/etc/dhcp/dhcpd.conf',
+    order   => '01',
+    content => epp('ffnord/dhcp/dhcpd.conf.epp', {
+      'default_lease_time' => $default_lease_time,
+      'max_lease_time'     => $max_lease_time,
+    }),
+  }
+
+  # One file per mesh, included from dhcpd.conf. dhcp-pool-usage reads
+  # them to report the pool usage per mesh.
+  file { '/etc/dhcp/ffnord.d':
+    ensure  => directory,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    recurse => true,
+    purge   => true,
+    require => Package[$package_name],
+    notify  => Service[$service_name],
+  }
+
+  file { '/etc/dhcp/statics':
+    ensure  => directory,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    require => Package[$package_name],
+  }
+
+  file { '/usr/local/bin/update-statics':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0755',
+    source  => 'puppet:///modules/ffnord/usr/local/bin/update-statics',
+    require => Class['ffnord::config'],
+  }
+
+  cron { 'update-statics':
+    command => '/usr/local/bin/update-statics pull',
+    user    => 'root',
+    minute  => [0, 30],
+    require => File['/usr/local/bin/update-statics'],
+  }
+
+  service { $service_name:
+    ensure  => $service_ensure,
+    enable  => true,
+    require => Package[$package_name],
   }
 
   ffnord::firewall::service { 'dhcpd':
     chains => ['mesh'],
-    ports  => ['67','68'],
-    protos => ['udp'];
-  }
-}
-
-class ffnord::dhcpd::service {
-  service {
-    'isc-dhcp-server':
-      ensure => running,
-      hasrestart => true,
-      enable => true;
-  }
-}
-
-define ffnord::dhcpd::static (
-  $static_git, # git repo with static file
-) {
-  include ffnord::dhcpd::base
-
-  $static_name = $name
-
-  file{
-    '/etc/dhcp/statics/':
-      ensure => directory,
-      owner => 'root',
-      group => 'root',
-      mode => '0755',
-      require => Package['isc-dhcp-server'];
+    ports  => [67, 68],
+    protos => ['udp'],
   }
 
-  vcsrepo { "/etc/dhcp/statics/${static_name}/":
-    ensure   => present,
-    provider => git,
-    source   => $static_git,
-    require  => [
-      File['/etc/dhcp/statics/'],
-    ];
-  }
-
-  file{
-    "/etc/dhcp/statics/${static_name}/.git/hooks/post-merge":
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0755',
-      content => "#!/bin/sh\n/usr/local/bin/update-statics reload",
-      require => Vcsrepo["/etc/dhcp/statics/${static_name}/"];
-  }
-
-  file_line {
-    "static-${static_name}":
-      path => "/etc/dhcp/interface-br-${static_name}.conf",
-      line => "include \"/etc/dhcp/statics/${static_name}/static.conf\";",
-      require => [
-        Vcsrepo["/etc/dhcp/statics/${static_name}/"],
-        File["/etc/dhcp/interface-br-${static_name}.conf"]
-      ];
-  }
-
-  file {
-  '/usr/local/bin/update-statics':
-    ensure => file,
-    owner => 'root',
-    group => 'root',
-    mode => '0755',
-    source => 'puppet:///modules/ffnord/usr/local/bin/update-statics',
-    require =>  Vcsrepo["/etc/dhcp/statics/${static_name}/"];
-  }
-
-  cron {
-    'update-statics':
-      command => '/usr/local/bin/update-statics pull',
-      user => root,
-      minute => [0,30],
-      require => File['/usr/local/bin/update-statics'];
+  @ffnord::monitor::nrpe::check_command { 'dhcpd':
+    command => 'check_procs -c 1:1 -w 1:1 -C dhcpd',
   }
 }

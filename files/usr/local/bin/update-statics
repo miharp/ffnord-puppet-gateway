@@ -1,14 +1,14 @@
 #!/bin/bash /usr/local/include/ffnord-update.common
+# Pull the static DHCP leases of all meshes and restart the DHCP server.
 
 pull() {
-  for STATIC in $(find /etc/dhcp/statics -mindepth 1 -maxdepth 1 -type d); do
-    if [ -d "${STATIC}/.git" ]; then
-      cd "$STATIC"
-      git pull -q
+  for static in $(find /etc/dhcp/statics -mindepth 1 -maxdepth 1 -type d); do
+    if [ -d "${static}/.git" ]; then
+      cd "$static" && git pull -q
     fi
   done
 }
 
 reload() {
-  /usr/sbin/service isc-dhcp-server restart
+  systemctl restart isc-dhcp-server
 }

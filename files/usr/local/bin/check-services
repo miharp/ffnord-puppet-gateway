@@ -1,106 +1,59 @@
 #!/bin/bash
-# this script checks maintenance mode and gateway mode
-# and checks if those services are running:
-# isc-dhcp-server radvd ntp openvpn rpcbind fastd bind9 bird6 bird alfred batadv-vis named tincd
+# Show the maintenance state, the batman gateway mode and the state of the
+# gateway services.
 
-if test -e /etc/ffnord ; then 
-  . /etc/ffnord
-  MAINTENANCE=${MAINTENANCE:-0}
+# shellcheck disable=SC1091
+. /etc/ffnord
+
+MAINTENANCE=$(cat /var/lib/ffnord/maintenance 2>/dev/null || echo 0)
+
+R="\033[31m"
+G="\033[32m"
+W="\033[39m"
+
+ok()   { echo -e "[ ${G}ok${W} ] $*"; }
+fail() { echo -e "[${R}FAIL${W}] $*"; }
+
+if [[ $MAINTENANCE -eq 0 ]]; then
+  echo -e "${G}Maintenance is OFF${W}"
+  expected_gw_mode=server
 else
-  echo "no file /etc/ffnord present. MAINTENANCE mode is supposed off" 
-  MAINTENANCE=0
+  echo -e "${R}Maintenance is ON${W} since $(date -d "@${MAINTENANCE}" 2>/dev/null || echo 'the installation')"
+  expected_gw_mode=off
 fi
 
-if [ "$MESH_CODE" == "" ] ; then
-  if test -n "$(find /sys/class/net/ -maxdepth 1 -name 'bat-*' -print -quit 2>/dev/null)"; then
-    MESH_CODE="$(for i in /sys/class/net/bat-*; do echo $i|sed "s~.*/bat-~~g"; done)"
-  fi
-  if [ "$MESH_CODE" == "" ] ; then
-    echo "WARNING: no MESH_CODE in /etc/ffnord present and no file /sys/class/net/bat-*"
-    echo "Mesh code 'ffki' is used" 
-    MESH_CODE=ffki
-  fi
-fi
-echo "Mesh code: "$MESH_CODE
-
-R="\033[31m" #red
-G="\033[32m" #green
-W="\033[39m" #white
-  
-
-if test $MAINTENANCE -eq 0; then
-  echo -e $G"Maintenance is OFF"$W
-  for g in /sys/class/net/*/mesh/gw_mode; do
-    GWM=$(cat $g)
-    echo -n "Gateway mode on "$(echo $g|cut -d"/" -f5)" is "
-    if [ "$GWM" == "server" ]; then
-      echo -e $G"$GWM"$W
-    else
-      echo -e $R"$GWM"$W
-    fi
-  done
-else
-  echo -e $R"Maintenance is ON"$W" since $(date --date=date -d @${MAINTENANCE})"
-  for g in /sys/class/net/*/mesh/gw_mode; do
-    GWM=$(cat $g)
-    echo -n "Gateway mode on "$(echo $g|cut -d"/" -f5)" is "
-    if [ "$GWM" == "off" ]; then
-      echo -e $G"$GWM"$W
-    else
-      echo -e $R"$GWM"$W
-    fi
-  done
-fi
-
-
-#service --status-all 2>&1 | egrep '(openvpn|fastd|bat|bind|dhcp)'
-# check for services if running by status
-for s in isc-dhcp-server radvd; do
-  echo "==>" $s "status"
-  service $s status >/dev/null
-  if [ $? -eq 0 ]; then 
-    if test $MAINTENANCE -eq 0; then
-      echo -e "[ "$G"ok"$W" ] $s is running"
-    else 
-      echo -e "["$R"FAIL"$W"] $s is running although MAINTENANCE is ON ... "$R'failed!'$W
-    fi
+for mesh in $(ip -o link show type batadv | awk -F': ' '{ print $2 }'); do
+  mode=$(batctl meshif "$mesh" gw_mode | awk '{ print $1 }')
+  if [[ $mode == "$expected_gw_mode" ]]; then
+    ok "gateway mode of $mesh is $mode"
   else
-    echo -e -n "["$R"FAIL"$W"] $s is not running ... "
-    if test $MAINTENANCE -eq 0; then
-      echo -e $R'failed!'$W
-    else
-      echo -e $G"ok"$W
-    fi
+    fail "gateway mode of $mesh is $mode"
   fi
 done
-# check for services if running
-for s in ntp openvpn rpcbind fastd bind9; do
-    echo "==>" $s "status"
-    service $s status
-done
 
-for s in bird6 bird alfred batadv-vis named tincd; do
-  echo "==>" $s "status"
-  if pgrep \\b$s\\b > /dev/null; then 
-    echo -e "[ "$G"ok"$W" ] $s is running"
+# Services that follow the maintenance state
+for service in isc-dhcp-server radvd; do
+  if systemctl is-active --quiet "$service"; then
+    if [[ $MAINTENANCE -eq 0 ]]; then ok "$service is running"; else fail "$service is running although maintenance is on"; fi
   else
-    echo -e "["$R"FAIL"$W"] $s is not running ... "$R'failed!'$W
+    if [[ $MAINTENANCE -eq 0 ]]; then fail "$service is not running"; else ok "$service is stopped"; fi
   fi
 done
 
-SOCK=/var/run/fastd-status.$MESH_CODE.sock
-echo "Currently "$(FASTD_SOCKET=$SOCK fastd-query connections)" connections"
-echo ""$(FASTD_SOCKET=$SOCK fastd-query peers | grep 'established' | wc -l)" established peers"
-
-echo "Connections to other gateways:"
-
-cd /etc/fastd/
-cd $(ls|head -n 1)/peers/
-for i in $MESH_CODE-vpn*; do 
-  FASTD_SOCKET=$SOCK fastd-query peers name $i|egrep "(established|vpn)"
+# Services that should always run
+for service in named bird 'fastd@*' 'tinc@*' 'openvpn@*' 'alfred@*'; do
+  units=$(systemctl list-units --plain --no-legend "$service" | awk '{ print $1 }')
+  [[ -z $units ]] && continue
+  for unit in $units; do
+    if systemctl is-active --quiet "$unit"; then ok "$unit is running"; else fail "$unit is not running"; fi
+  done
 done
 
-echo "conntrack_max should be set to 32768\n current value:"
-sysctl -a|grep conntrack_max --color=auto
-echo set with
-echo "/sbin/sysctl -w net.netfilter.nf_conntrack_max=32768 && echo net.ipv4.netfilter.ip_conntrack_max = 32768 >> /etc/sysctl.conf"
+for sock in /run/fastd-status.*.sock; do
+  [[ -S $sock ]] || continue
+  instance=${sock#/run/fastd-status.}
+  instance=${instance%.sock}
+  echo "fastd $instance: $(FASTD_SOCKET=$sock fastd-query connections) connections"
+done
+
+echo "nf_conntrack_max: $(sysctl -n net.netfilter.nf_conntrack_max) (count: $(sysctl -n net.netfilter.nf_conntrack_count))"

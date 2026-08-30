@@ -1,0 +1,33 @@
+<%- |
+  String $instance,
+  String $mesh_code,
+  String $vpn_mac,
+  Integer $port,
+  Integer $mtu,
+  Array[String] $methods,
+  Optional[String] $verify,
+  String $log_level,
+| -%>
+# Managed by Puppet (ffnord)
+
+log to syslog as "fastd-<%= $instance %>" level <%= $log_level %>;
+interface "<%= $instance %>";
+<% $methods.each |$method| { -%>
+method "<%= $method %>";
+<% } -%>
+bind any:<%= $port %>;
+hide ip addresses yes;
+hide mac addresses yes;
+include "secret.conf";
+mtu <%= $mtu %>;
+status socket "/run/fastd-status.<%= $instance %>.sock";
+include peers from "peers";
+<% if $verify { -%>
+on verify "<%= $verify %>";
+<% } -%>
+on up "
+  ip link set address <%= $vpn_mac %> dev $INTERFACE
+  ifup bat-<%= $mesh_code %>
+  batctl meshif bat-<%= $mesh_code %> interface add $INTERFACE
+  ip link set up dev $INTERFACE
+";

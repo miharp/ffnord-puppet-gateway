@@ -1,29 +1,25 @@
-class ffnord::monitor::vnstat () {
+# @summary Traffic accounting with vnstat.
+#
+# @param package_name
+#   Package providing vnstat.
+#
+# @api private
+class ffnord::monitor::vnstat (
+  String[1] $package_name,
+) {
+  assert_private()
 
-  ffnord::monitor::nrpe::check_command {
-    'vnstatd':
-      command => '/usr/lib/nagios/plugins/check_procs -c 1:1 -w 1:1 -C vnstatd';
+  package { $package_name:
+    ensure => installed,
   }
 
-  package {
-    'vnstat':
-      ensure => installed;
+  service { 'vnstat':
+    ensure  => running,
+    enable  => true,
+    require => Package[$package_name],
   }
 
-  service {
-    'vnstat':
-      ensure  => running,
-      enable  => true,
-      hasrestart => true,
-      require => [Package['vnstat']];
-  }
-}
-
-define ffnord::monitor::vnstat::device() {
-  include ffnord::monitor::vnstat
-  exec { "vnstat device ${name}":
-    command => "/usr/bin/vnstat -u -i ${name}",
-    require => [Package['vnstat']],
-    notify => [Service['vnstat']];
+  @ffnord::monitor::nrpe::check_command { 'vnstatd':
+    command => 'check_procs -c 1:1 -w 1:1 -C vnstatd',
   }
 }

@@ -1,0 +1,22 @@
+<%- | Array[String] $servers, String $driftfile, String $statsdir | -%>
+# Managed by Puppet (ffnord)
+
+driftfile <%= $driftfile %>
+
+statsdir <%= $statsdir %>/
+statistics loopstats peerstats clockstats
+filegen loopstats file loopstats type day enable
+filegen peerstats file peerstats type day enable
+filegen clockstats file clockstats type day enable
+
+<% $servers.each |$server| { -%>
+server <%= $server %> iburst
+<% } -%>
+
+# Deny everything by default, allow replies from our upstream servers and
+# local queries. The mesh networks are appended below.
+restrict default kod nomodify notrap nopeer noquery
+restrict source nomodify notrap nopeer noquery
+restrict 127.0.0.1
+restrict -6 ::1
+

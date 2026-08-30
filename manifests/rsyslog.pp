@@ -1,63 +1,45 @@
-class ffnord::rsyslog {
-  package {
-    'rsyslog':
-      ensure => installed;
-    'logrotate':
-      ensure => installed;
+# @summary Quieten the syslog: drop DHCP chatter and keep fastd logs in their own file.
+#
+# @param package_names
+#   Packages providing rsyslog and logrotate.
+class ffnord::rsyslog (
+  Array[String[1]] $package_names,
+) {
+  package { $package_names:
+    ensure => installed,
   }
 
-  service {
-    'rsyslog':
-      ensure => running,
-      enable => true,
-      hasrestart => true,
-      require => [Package['rsyslog']];
+  service { 'rsyslog':
+    ensure  => running,
+    enable  => true,
+    require => Package[$package_names],
   }
 
-  file {
-    '/etc/rsyslog.d':
-      ensure => directory,
-      mode => '0755',
-      owner => 'root',
-      group => 'root';
-    '/etc/rsyslog.d/local0.conf':
-      ensure => file,
-      mode => '0644',
-      owner => 'root',
-      group => 'root',
-      source => 'puppet:///modules/ffnord/etc/rsyslog.d/local0.conf',
-      notify => Service['rsyslog'];
-    '/etc/rsyslog.d/local7.conf':
-      ensure => file,
-      mode => '0644',
-      owner => 'root',
-      group => 'root',
-      source => 'puppet:///modules/ffnord/etc/rsyslog.d/local7.conf',
-      notify => Service['rsyslog'];
-    '/etc/rsyslog.d/dhcp.conf':
-      ensure => file,
-      mode => '0644',
-      owner => 'root',
-      group => 'root',
-      source => 'puppet:///modules/ffnord/etc/rsyslog.d/dhcp.conf',
-      notify => Service['rsyslog'];
-    '/etc/rsyslog.d/fastd.conf':
-      ensure => file,
-      mode => '0644',
-      owner => 'root',
-      group => 'root',
-      source => 'puppet:///modules/ffnord/etc/rsyslog.d/fastd.conf',
-      notify => Service['rsyslog'];
-    '/etc/logrotate.d/fastd':
-      ensure => file,
-      mode => '0644',
-      owner => 'root',
-      group => 'root',
-      source => 'puppet:///modules/ffnord/etc/logrotate.d/fastd';
-    '/var/log/fastd/':
-      ensure => directory,
-      mode => '0755',
-      owner => 'root',
-      group => 'root';
+  ['local0.conf', 'local7.conf', 'dhcp.conf', 'fastd.conf'].each |String $conf| {
+    file { "/etc/rsyslog.d/${conf}":
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      source  => "puppet:///modules/ffnord/etc/rsyslog.d/${conf}",
+      require => Package[$package_names],
+      notify  => Service['rsyslog'],
+    }
+  }
+
+  file { '/var/log/fastd':
+    ensure => directory,
+    owner  => 'root',
+    group  => 'root',
+    mode   => '0755',
+  }
+
+  file { '/etc/logrotate.d/fastd':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    source  => 'puppet:///modules/ffnord/etc/logrotate.d/fastd',
+    require => Package[$package_names],
   }
 }

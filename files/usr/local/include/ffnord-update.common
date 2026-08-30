@@ -1,38 +1,36 @@
-# This script contains common functions that are included to be used in other scripts for 
-# pulling and updating data from git repositories.
+# Common functions for the update-* scripts that pull data from git
+# repositories. A script sourcing this file may define:
 #
-# If this is used in cron jobs, it must be called with the option 'pull'. 
-# Scripts dereiving from this should be called with the option 'reload'
-# and can be used in a git post-update hook (when changes are incoming).
-# 
-# When calling by hand you could decide if you just 'reload' and thus rebuild,
-# 'restart' or 'pull' in new data and then do the upper stuff.
-# 
-# Docs: https://github.com/ffnord/ffnord-puppet-gateway/blob/master/docs/scripts/ffnord-common.rst
+#   pull    fetch new data; default: git pull in $REPOSITORY
+#   reload  rebuild derived files and reload the service
+#
+# Cron jobs call the scripts with 'pull', git post-merge hooks with
+# 'reload'.
 
+# shellcheck disable=SC1091
 source /etc/ffnord
-source $1
+# shellcheck disable=SC1090
+source "$1"
 
 case $2 in
   pull)
-    if [ "x$(type -t pull)" == 'xfunction' ] ; then
-      shift
-      pull $@
-    else 
-      cd "$REPOSITORY"
-      git pull > /dev/null
+    if [ "$(type -t pull)" = 'function' ]; then
+      shift 2
+      pull "$@"
+    else
+      cd "$REPOSITORY" && git pull > /dev/null
     fi
     ;;
   reload)
-    if [ "x$(type -t reload)" == 'xfunction' ] ; then
-      shift
-      reload $@
-    else 
+    if [ "$(type -t reload)" = 'function' ]; then
+      shift 2
+      reload "$@"
+    else
       echo "Nothing to do."
     fi
     ;;
   *)
-    echo "Usage: $(basename "$0") [pull|reload|help]"
+    echo "Usage: $(basename "$1") {pull|reload}" >&2
+    exit 1
     ;;
-esac  
-
+esac

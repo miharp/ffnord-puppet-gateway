@@ -1,0 +1,95 @@
+<%- |
+  String $mesh_code,
+  Boolean $ipv4,
+  Boolean $ipv6,
+  Integer $mesh_as,
+  String $ipv4_address,
+  String $range_ipv4,
+  String $ipv6_address,
+  String $ipv6_network,
+  Integer $ipv6_prefixlen,
+  Hash $peerings,
+| -%>
+# Managed by Puppet (ffnord): mesh <%= $mesh_code %>
+<% if $ipv4 { -%>
+
+ipv4 table mesh_<%= $mesh_code %>4;
+
+# Reject the community range if it is announced from outside.
+protocol static static_<%= $mesh_code %>4 {
+  ipv4 {
+    table mesh_<%= $mesh_code %>4;
+  };
+  route <%= $range_ipv4 %> reject;
+}
+
+function is_self_<%= $mesh_code %>4() {
+  return proto = "static_<%= $mesh_code %>4";
+}
+
+protocol pipe pipe_mesh_<%= $mesh_code %>4 {
+  table mesh4;
+  peer table mesh_<%= $mesh_code %>4;
+  import all;
+  export where source = RTS_BGP || source = RTS_STATIC;
+}
+
+template bgp local_mesh_<%= $mesh_code %>4 from local_mesh4 {
+  ipv4 {
+    table mesh_<%= $mesh_code %>4;
+  };
+  local as <%= $mesh_as %>;
+  source address <%= $ipv4_address %>;
+}
+<% $peerings.each |$peer, $addresses| { -%>
+
+protocol bgp local_<%= $mesh_code %>_<%= regsubst($peer, '[^A-Za-z0-9_]', '_', 'G') %>4 from local_mesh_<%= $mesh_code %>4 {
+  neighbor <%= $addresses['ipv4'] %> as <%= $mesh_as %>;
+}
+<% } -%>
+<% } -%>
+<% if $ipv6 { -%>
+
+ipv6 table mesh_<%= $mesh_code %>6;
+
+# Reject the mesh prefix if it is announced from outside ...
+protocol static static_<%= $mesh_code %>6 {
+  ipv6 {
+    table mesh_<%= $mesh_code %>6;
+  };
+  route <%= $ipv6_network %>/<%= $ipv6_prefixlen %> reject;
+}
+
+# ... and route it to the bridge locally.
+protocol static local_<%= $mesh_code %>6 {
+  ipv6 {
+    table mesh_<%= $mesh_code %>6;
+  };
+  route <%= $ipv6_network %>/<%= $ipv6_prefixlen %> via "br-<%= $mesh_code %>";
+}
+
+function is_self_<%= $mesh_code %>6() {
+  return proto = "static_<%= $mesh_code %>6";
+}
+
+protocol pipe pipe_mesh_<%= $mesh_code %>6 {
+  table mesh6;
+  peer table mesh_<%= $mesh_code %>6;
+  import where ! is_self_<%= $mesh_code %>6();
+  export where source = RTS_BGP || source = RTS_STATIC;
+}
+
+template bgp local_mesh_<%= $mesh_code %>6 from local_mesh6 {
+  ipv6 {
+    table mesh_<%= $mesh_code %>6;
+  };
+  local as <%= $mesh_as %>;
+  source address <%= $ipv6_address %>;
+}
+<% $peerings.each |$peer, $addresses| { -%>
+
+protocol bgp local_<%= $mesh_code %>_<%= regsubst($peer, '[^A-Za-z0-9_]', '_', 'G') %>6 from local_mesh_<%= $mesh_code %>6 {
+  neighbor <%= $addresses['ipv6'] %> as <%= $mesh_as %>;
+}
+<% } -%>
+<% } -%>

@@ -1,0 +1,26 @@
+<%- | String $fqdn, String $allowed_server, String $bind_address | -%>
+# Managed by Puppet (ffnord)
+log_level 4
+log_file /var/log/munin/munin-node.log
+pid_file /run/munin/munin-node.pid
+
+background 1
+setsid 1
+
+user root
+group root
+
+# Regexps for files to ignore
+ignore_file [\#~]$
+ignore_file DEADJOE$
+ignore_file \.bak$
+ignore_file %$
+ignore_file \.dpkg-(tmp|new|old|dist)$
+ignore_file \.rpm(save|new)$
+ignore_file \.pod$
+
+port 4949
+
+host_name <%= $fqdn %>
+cidr_allow <%= $allowed_server %>/32
+host <%= $bind_address %>

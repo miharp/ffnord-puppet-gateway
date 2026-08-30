@@ -1,0 +1,26 @@
+<%- |
+  String $name,
+  Array[String] $protos,
+  Array[String] $chains,
+  Array[Variant[Integer, String]] $ports,
+  Optional[String] $source,
+  Boolean $rate_limit,
+  Integer $rate_limit_seconds,
+  Integer $rate_limit_hitcount,
+| -%>
+<%- $src = $source ? { undef => '', default => " -s ${source}" } -%>
+# Allow service <%= $name %>
+<% $chains.each |$chain| { -%>
+<% $protos.each |$proto| { -%>
+<% if $ports.empty { -%>
+ip46tables -A <%= $chain %>-input -p <%= $proto %><%= $src %> -j ACCEPT -m comment --comment '<%= $name %>'
+<% } else { -%>
+<% $ports.each |$port| { -%>
+<% if $rate_limit { -%>
+rate_limit46 "<%= $name %>" <%= $rate_limit_seconds %> <%= $rate_limit_hitcount %> -A <%= $chain %>-input -p <%= $proto %> -m <%= $proto %> --dport <%= $port %><%= $src %>
+<% } -%>
+ip46tables -A <%= $chain %>-input -p <%= $proto %> -m <%= $proto %> --dport <%= $port %><%= $src %> -j ACCEPT -m comment --comment '<%= $name %>'
+<% } -%>
+<% } -%>
+<% } -%>
+<% } -%>

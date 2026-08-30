@@ -1,0 +1,18 @@
+<%- | String $mesh_code, String $mesh_mac, Integer $mesh_hop_penalty, Integer $batman_it | -%>
+# Managed by Puppet (ffnord): batman-adv interface of mesh <%= $mesh_code %>
+auto bat-<%= $mesh_code %>
+allow-hotplug bat-<%= $mesh_code %>
+iface bat-<%= $mesh_code %> inet6 manual
+  pre-up    /sbin/modprobe batman-adv
+  pre-up    /sbin/ip link add name $IFACE type batadv || true
+  pre-up    /sbin/ip link set dev $IFACE master br-<%= $mesh_code %>
+  pre-up    /usr/sbin/batctl meshif $IFACE it <%= $batman_it %>
+  pre-up    /sbin/ip link add name dummy-<%= $mesh_code %> type dummy || true
+  pre-up    /sbin/ip link set address <%= $mesh_mac %> dev dummy-<%= $mesh_code %>
+  pre-up    /sbin/ip link set dev dummy-<%= $mesh_code %> up
+  pre-up    /usr/sbin/batctl meshif $IFACE interface add dummy-<%= $mesh_code %> || true
+  pre-up    /sbin/ip link set $IFACE address <%= $mesh_mac %>
+  up        /sbin/ip link set dev $IFACE up
+  up        /usr/sbin/batctl meshif $IFACE hop_penalty <%= $mesh_hop_penalty %>
+  down      /sbin/ip link set dev $IFACE down
+  post-down /sbin/ip link set dev $IFACE nomaster || true

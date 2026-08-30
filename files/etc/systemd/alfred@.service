@@ -1,0 +1,13 @@
+# Managed by Puppet (ffnord)
+[Unit]
+Description=A.L.F.R.E.D. on mesh %i
+After=network.target
+
+[Service]
+EnvironmentFile=-/etc/default/ffnord-alfred
+ExecStart=/usr/sbin/alfred -i br-%i -b bat-%i -u /run/alfred.bat-%i.sock $ALFRED_OPTS
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

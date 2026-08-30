@@ -1,118 +1,91 @@
 #!/bin/bash
+# Load the firewall rules from /etc/iptables.d and persist them.
+#
+# Every file in /etc/iptables.d is a shell snippet that is sourced in
+# lexical order with the helper functions below available.
 
-IP4TABLES=$(which iptables)
-IP6TABLES=$(which ip6tables)
+IP4TABLES=$(command -v iptables)
+IP6TABLES=$(command -v ip6tables)
 
-## Wrapper function for iptables - IPv4 version
-function ip4tables() {
+## Wrapper for iptables - IPv4
+ip4tables() {
   echo -e "\t iptables $*"
-  $IP4TABLES $*
+  "$IP4TABLES" "$@"
 }
 
-## Wrapper function for iptables - IPv6 version
-function ip6tables() {
+## Wrapper for iptables - IPv6
+ip6tables() {
   echo -e "\t ip6tables $*"
-  $IP6TABLES $*
+  "$IP6TABLES" "$@"
 }
 
-## Wrapper function for iptables - IPv{4,6} version
-# should only be used for statements which apply
-# for both iptables versions.
-function ip46tables() {
-  ip4tables $*
-  ip6tables $*
+## Wrapper for statements that apply to IPv4 and IPv6
+ip46tables() {
+  ip4tables "$@"
+  ip6tables "$@"
 }
 
-## Wrapper function for iptables-save or netfilter-save
-# selects correct service-name, depending on dist codename
-function save_rules(){
-  local service='iptables-persistent'
-  case  "$(lsb_release -c -s)" in
-        jessie) service='netfilter-persistent' ;;
-             *) service='iptables-persistent'  ;;
-  esac
-  /usr/sbin/service $service save
+## Persist the current rule set
+save_rules() {
+  netfilter-persistent save
 }
 
-## Create a filter rule which blocks the given ip-range
-# IPv4 Verion
-# #1: iptables chain
-# #2: IP-Range to block in a iptables compatible format
-function block4(){
-  local chain="$1"
-  local iprange="$2"
-  ip4tables -t filter -A "$chain" -s "$iprange" -j DROP
+## Block a source range - IPv4
+# $1: chain, $2: range
+block4() {
+  ip4tables -t filter -A "$1" -s "$2" -j DROP
 }
 
-## Create a filter rule which blocks the given ip-range
-# IPv6 Version
-# #1: iptables chain
-# #2: IP-Range to block in a iptables compatible format
-function block6(){
-  local chain="$1"
-  local iprange="$2"
-  ip6tables -t filter -A "$chain" -s "$iprange" -j DROP
+## Block a source range - IPv6
+# $1: chain, $2: range
+block6() {
+  ip6tables -t filter -A "$1" -s "$2" -j DROP
 }
 
-## Rate Limit 
-# IPv{4,6} Version
-function rate_limit46(){
-  rate_limit4 $@
-  rate_limit6 $@
+## Rate limit - IPv4 and IPv6
+rate_limit46() {
+  rate_limit4 "$@"
+  rate_limit6 "$@"
 }
 
-## Rate Limit - Introduce rate limiting for services.
-# IPv4 Version
-# #1: Name of the service
-# #2: Time to match with in second
-# #3: count until hit
-function rate_limit4() {
-  local service="$1"
-  local seconds="$2"
-  local hitcount="$3"
+## Rate limit new connections with the recent match - IPv4
+# $1: name, $2: seconds, $3: hit count, rest: match
+rate_limit4() {
+  local service="$1" seconds="$2" hitcount="$3"
   shift 3
-  echo -e "\t Rate Limit ${service} with ${seconds} seconds and a hitcount of ${hitcount}"
-  ip4tables -m recent --name "$service" --update --seconds "$seconds" --hitcount "$hitcount" -j DROP $*
-  ip4tables -m recent --name "$service" --set $*
+  echo -e "\t Rate limit ${service}: ${hitcount} hits in ${seconds} seconds"
+  ip4tables -m recent --name "$service" --update --seconds "$seconds" --hitcount "$hitcount" -j DROP "$@"
+  ip4tables -m recent --name "$service" --set "$@"
 }
 
-## Rate Limit - Introduce rate limiting for services.
-# IPv6 Version
-# #1: Name of the service
-# #2: Time to match with in second
-# #3: count until hit
-function rate_limit6() {
-  local service="$1"
-  local seconds="$2"
-  local hitcount="$3"
+## Rate limit new connections with the recent match - IPv6
+rate_limit6() {
+  local service="$1" seconds="$2" hitcount="$3"
   shift 3
-  echo -e "\t Rate Limit ${service} with ${seconds} seconds and a hitcount of ${hitcount}"
-  ip6tables -m recent --name "$service" --update --seconds "$seconds" --hitcount "$hitcount" -j DROP $*
-  ip6tables -m recent --name "$service" --set $*
+  echo -e "\t Rate limit ${service}: ${hitcount} hits in ${seconds} seconds"
+  ip6tables -m recent --name "$service" --update --seconds "$seconds" --hitcount "$hitcount" -j DROP "$@"
+  ip6tables -m recent --name "$service" --set "$@"
 }
 
-## Utility function to execute
-# # echo $value > $path
-# like commands.
-function set_value() {
-  local path="$1"
-  local value="$2"
-  echo -e "\t Set ${path} to '${value}'"
-  echo "echo '${value}' > '${path}'" >> /etc/rclocal.d/firewall-values
+## Write a value to a sysfs/procfs path now and on boot (via rc.local)
+# $1: path, $2: value
+set_value() {
+  echo -e "\t Set ${1} to '${2}'"
+  echo "echo '${2}' > '${1}'" >> /etc/rclocal.d/firewall-values
 }
 
-rm /etc/rclocal.d/firewall-values 2>&1 > /dev/null
+rm -f /etc/rclocal.d/firewall-values
 touch /etc/rclocal.d/firewall-values
 
 for rules in $(find /etc/iptables.d/ -type f | sort); do
-   if [ -f "$rules" ] ; then
-     (
-       echo "File: $rules"
-       . "$rules"
-     )
-   fi
+  (
+    echo "File: $rules"
+    # shellcheck disable=SC1090
+    . "$rules"
+  )
 done
 
+# shellcheck disable=SC1091
 . /etc/rclocal.d/firewall-values
 
 save_rules

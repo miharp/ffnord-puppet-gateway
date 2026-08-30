@@ -1,22 +1,36 @@
 {
   "name": "ffnord-ffnord",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": "Freifunk Nord",
-  "summary": "Freifunk Hamburg Gateway",
+  "summary": "Configure a Freifunk mesh gateway: fastd, batman-adv, DHCP, DNS, radvd, bird, firewall, ICVPN and an anonymised uplink",
   "license": "GPL-3.0-only",
   "source": "https://github.com/ffnord/ffnord-puppet-gateway",
+  "project_page": "https://github.com/ffnord/ffnord-puppet-gateway",
+  "issues_url": "https://github.com/ffnord/ffnord-puppet-gateway/issues",
   "dependencies": [
     {
       "name": "puppetlabs/stdlib",
-      "version_requirement": ">= 4.0.0 < 10.0.0"
+      "version_requirement": ">= 9.0.0 < 11.0.0"
     },
     {
-      "name": "puppetlabs/apt",
-      "version_requirement": ">= 1.4.0 < 10.0.0"
+      "name": "puppetlabs/concat",
+      "version_requirement": ">= 9.0.0 < 11.0.0"
     },
     {
       "name": "puppetlabs/vcsrepo",
-      "version_requirement": ">= 0.2.0 < 7.0.0"
+      "version_requirement": ">= 6.0.0 < 8.0.0"
+    },
+    {
+      "name": "puppetlabs/cron_core",
+      "version_requirement": ">= 1.0.0 < 2.0.0"
+    }
+  ],
+  "operatingsystem_support": [
+    {
+      "operatingsystem": "Debian",
+      "operatingsystemrelease": [
+        "12"
+      ]
     }
   ],
   "requirements": [
@@ -24,5 +38,13 @@
       "name": "openvox",
       "version_requirement": ">= 8.0.0 < 9.0.0"
     }
+  ],
+  "tags": [
+    "freifunk",
+    "mesh",
+    "batman-adv",
+    "fastd",
+    "bird",
+    "gateway"
   ]
 }

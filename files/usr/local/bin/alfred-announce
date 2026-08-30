@@ -1,8 +1,7 @@
 #!/bin/bash
+# Announce this gateway on every batman-adv mesh via alfred.
 
-# for every device for which a alfred instance should run
-for MESH in /sys/class/net/*/mesh; do
-  BATIF=$(echo $MESH | sed -r 's/\/sys\/class\/net\/(.*)\/mesh/\1/')
-  MASTER=$(echo $BATIF | sed -r 's/bat/br/')
-  /opt/alfred-announce/announce.sh -b ${BATIF} -i ${MASTER} -u /var/run/alfred.${BATIF}.sock
+for batif in $(ip -o link show type batadv | awk -F': ' '{ print $2 }'); do
+  brif=${batif/#bat-/br-}
+  /opt/alfred-announce/announce.sh -b "$batif" -i "$brif" -u "/run/alfred.${batif}.sock"
 done

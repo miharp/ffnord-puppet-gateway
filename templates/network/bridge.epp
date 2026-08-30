@@ -1,0 +1,30 @@
+<%- |
+  String $mesh_code,
+  String $mesh_name,
+  String $ipv4_address,
+  String $ipv4_netmask,
+  String $ipv4_network,
+  Integer $ipv4_prefixlen,
+  String $ipv6_address,
+  String $ipv6_network,
+  Integer $ipv6_prefixlen,
+| -%>
+# Managed by Puppet (ffnord): mesh bridge of "<%= $mesh_name %>"
+auto br-<%= $mesh_code %>
+iface br-<%= $mesh_code %> inet6 static
+  bridge-ports none
+  pre-up    /sbin/ip -6 rule add pref 31000 iif $IFACE table 42
+  pre-up    /sbin/ip -6 rule add pref 31001 iif $IFACE unreachable
+  post-down /sbin/ip -6 rule del pref 31000 iif $IFACE table 42
+  post-down /sbin/ip -6 rule del pref 31001 iif $IFACE unreachable
+  post-up   /sbin/ip -6 route replace <%= $ipv6_network %>/<%= $ipv6_prefixlen %> dev $IFACE table 42
+  address <%= $ipv6_address %>
+  netmask <%= $ipv6_prefixlen %>
+iface br-<%= $mesh_code %> inet static
+  pre-up    /sbin/ip rule add pref 31000 iif $IFACE table 42
+  pre-up    /sbin/ip rule add pref 31001 iif $IFACE unreachable
+  post-down /sbin/ip rule del pref 31000 iif $IFACE table 42
+  post-down /sbin/ip rule del pref 31001 iif $IFACE unreachable
+  post-up   /sbin/ip route replace <%= $ipv4_network %>/<%= $ipv4_prefixlen %> dev $IFACE table 42
+  address <%= $ipv4_address %>
+  netmask <%= $ipv4_netmask %>

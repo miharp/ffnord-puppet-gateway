@@ -1,0 +1,131 @@
+<%- | String $router_id, Boolean $ipv4, Boolean $ipv6 | -%>
+# Managed by Puppet (ffnord)
+#
+# The mesh tables are exported to kernel table 42 and to the main table.
+# Every mesh has its own table (ffnord.d/10-mesh-*.conf) that exchanges
+# routes with the local peers of that community and is piped into the
+# mesh table. Routes learned over the ICVPN (ffnord.d/*icvpn-*.conf) go
+# straight into the mesh table.
+#
+#   icvpn <-> [mesh4/mesh6] <#> [mesh_<code>4/6] <#> local peers
+#                  `--> kernel table 42, main table
+
+router id <%= $router_id %>;
+
+protocol device {
+  scan time 10;
+}
+<% if $ipv4 { -%>
+
+ipv4 table mesh4;
+ipv4 table main4;
+
+# Freifunk IPv4 range (104.0.0.0/8 is not included any more)
+function is_freifunk4() {
+  return net ~ [ 10.0.0.0/8+ ];
+}
+
+# ChaosVPN ranges, see http://wiki.hamburg.ccc.de/ChaosVPN:IPRanges
+function is_chaos() {
+  return net ~ [ 10.4.0.0/16+, 10.32.0.0/16+, 10.100.0.0/14+, 10.104.0.0/14+, 172.31.0.0/16+ ];
+}
+
+# DN42, see https://dn42.net/services-whois
+function is_dn42() {
+  return net ~ [ 172.22.0.0/15+ ];
+}
+
+# Export the mesh routes to kernel table 42; never import kernel routes.
+protocol kernel kernel_mesh4 {
+  ipv4 {
+    table mesh4;
+    import none;
+    export all;
+  };
+  kernel table 42;
+  scan time 20;
+}
+
+# Export the mesh routes to the main table for local services.
+protocol kernel kernel_main4 {
+  ipv4 {
+    table main4;
+    import none;
+    export all;
+  };
+  scan time 20;
+  persist;
+}
+
+protocol pipe pipe_main4 {
+  table main4;
+  peer table mesh4;
+  import all;
+  export none;
+}
+
+# Local route exchange with the other gateways of a community.
+template bgp local_mesh4 {
+  ipv4 {
+    import where is_freifunk4() || is_chaos() || is_dn42();
+    export where source = RTS_BGP;
+    next hop self;
+  };
+  direct;
+}
+<% } -%>
+<% if $ipv6 { -%>
+
+ipv6 table mesh6;
+ipv6 table main6;
+
+# Unique local addresses
+function is_ula() {
+  return net ~ [ fc00::/7{48,64} ];
+}
+
+# Freifunk IPv6 ranges
+function is_freifunk6() {
+  return net ~ [ 2001:bf7::/32+,        # Foerderverein freie Netzwerke e.V.
+                 2a03:2260::/29+,       # Freifunk Rheinland e.V.
+                 2001:67c:2d50::/48 ];  # FFHL, Chaotikum e.V.
+}
+
+protocol kernel kernel_mesh6 {
+  ipv6 {
+    table mesh6;
+    import none;
+    export all;
+  };
+  kernel table 42;
+  scan time 20;
+}
+
+protocol kernel kernel_main6 {
+  ipv6 {
+    table main6;
+    import none;
+    export all;
+  };
+  scan time 20;
+  persist;
+}
+
+protocol pipe pipe_main6 {
+  table main6;
+  peer table mesh6;
+  import all;
+  export none;
+}
+
+template bgp local_mesh6 {
+  ipv6 {
+    import where is_ula() || is_freifunk6();
+    export where source = RTS_BGP;
+    next hop self;
+  };
+  direct;
+}
+<% } -%>
+
+include "/etc/bird/ffnord.d/*.conf";

@@ -1,0 +1,6 @@
+<%- | String $nat_ip, String $nat_netmask | -%>
+# Managed by Puppet (ffnord): NAT address of the IPv4 uplink
+auto dummy0
+iface dummy0 inet static
+  address <%= $nat_ip %>
+  netmask <%= $nat_netmask %>

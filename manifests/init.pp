@@ -1,123 +1,132 @@
-define ffnord::mesh(
-  $mesh_name,         # Name of your community, e.g. 'Freifunk Gotham City'
-  $mesh_code,         # Code of your community, e.g. 'ffgc'
-  $mesh_as,           # AS of your community
-  $mesh_mac,          # mac address mesh device: e.g. '52:54:00:bd:e6:d4'
-  $vpn_mac,           # mac address vpn device, ideally != mesh_mac and unique
-  $range_ipv4,        # ipv4 range allocated to community in cidr notation, e.g. '10.35.0.1/16'
-  $mesh_ipv4,         # ipv4 address in cidr notation, e.g. '10.35.0.1/19'
-  $mesh_ipv6,         # ipv6 address in cidr notation, e.g. 'fd35:f308:a922::ff00/64'
-  $mesh_peerings,     # path to the local peerings description yaml file
-  $mesh_mtu = 1280,   # mtu used, default only suitable for fastd via ipv4
-
-  $fastd_peers_git,   # fastd peers
-  $fastd_secret,      # fastd secret
-  $fastd_port,        # fastd port
-  $fastd_verify = '', # fastd verification override string for connection attempts, e.g. 'true' = accept all, '' = default (no override)
-
-  $dhcp_ranges = [],  # dhcp pool
-  $dns_servers = [],  # other dns servers in your network
-  $mesh_hop_penalty = 60, # hop_penalty for gateway hops
+# @summary Configure a host as a Freifunk (FFNord) mesh gateway.
+#
+# The main class installs the base packages, the shared configuration
+# (`/etc/ffnord`, sysctl tuning, `/etc/network/interfaces.d`) and the
+# firewall, then the services every mesh needs: ntp, batman-adv, fastd,
+# isc-dhcp-server, radvd, bind9 and bird. Meshes themselves are declared
+# with `ffnord::mesh`, either directly or through the `meshes` parameter.
+#
+# Optional features are separate public classes that can be declared in
+# addition: `ffnord::icvpn`, `ffnord::vpn`, `ffnord::uplink`,
+# `ffnord::alfred`, `ffnord::etckeeper`, `ffnord::mosh`,
+# `ffnord::nullmailer`, `ffnord::rsyslog` and the `ffnord::monitor::*`
+# agents.
+#
+# @example A gateway with one mesh, configured from Hiera
+#   include ffnord
+#
+#   # data/nodes/gw0.example.net.yaml
+#   ffnord::router_id: 10.35.0.1
+#   ffnord::icvpn_as: 65035
+#   ffnord::wan_devices:
+#     - eth0
+#   ffnord::meshes:
+#     ffgc:
+#       mesh_name: Freifunk Gotham City
+#       mesh_as: 65035
+#       mesh_mac: 'de:ad:be:ef:de:ad'
+#       vpn_mac: 'de:ad:be:ff:de:ad'
+#       range_ipv4: 10.35.0.0/16
+#       mesh_ipv4: 10.35.0.1/19
+#       mesh_ipv6: 'fd35:f308:a922::ff00/64'
+#       fastd_peers_git: https://git.example.net/ffgc/peers.git
+#       fastd_secret: '0000000000000000000000000000000000000000000000000000000000000000'
+#       fastd_port: 11280
+#       dhcp_ranges:
+#         - 10.35.0.2 10.35.0.254
+#
+# @param router_id
+#   Router identifier used by bird, usually the mesh IPv4 address of the
+#   providing community.
+# @param icvpn_as
+#   Autonomous system number of the providing community. It is used for
+#   the ICVPN sessions and as the local AS of the mesh peerings.
+# @param wan_devices
+#   Network devices that are placed in the `wan` firewall zone.
+# @param meshes
+#   Meshes to configure, keyed by mesh code. Every value is a hash of
+#   `ffnord::mesh` parameters.
+# @param bird_ipv4_manage
+#   Whether IPv4 routing (kernel table 42, BGP peerings) is configured in
+#   bird.
+# @param bird_ipv6_manage
+#   Whether IPv6 routing is configured in bird.
+# @param gw_control_ips
+#   Addresses `check-gateway` pings every minute to decide whether the
+#   uplink is healthy. Only used together with `ffnord::vpn` or
+#   `ffnord::uplink`.
+# @param maintenance
+#   Bring the host up in maintenance mode: batman gateway mode is switched
+#   off and DHCP/router advertisements are stopped. The state is kept in
+#   `/var/lib/ffnord/maintenance` and toggled with the `maintenance`
+#   command; this parameter only sets the initial state.
+# @param conntrack_max
+#   Value of `net.netfilter.nf_conntrack_max` and the conntrack hash size.
+# @param conntrack_tcp_timeout
+#   Established TCP conntrack timeout in seconds.
+# @param conntrack_udp_timeout
+#   UDP conntrack timeout in seconds.
+# @param rmem_default
+#   Default receive socket buffer size in bytes.
+# @param rmem_max
+#   Maximum receive socket buffer size in bytes.
+# @param wmem_default
+#   Default send socket buffer size in bytes.
+# @param wmem_max
+#   Maximum send socket buffer size in bytes.
+# @param max_backlog
+#   Number of packets queued on an interface when the kernel cannot keep
+#   up (`net.core.netdev_max_backlog`).
+class ffnord (
+  Stdlib::IP::Address::V4::Nosubnet $router_id,
+  Ffnord::As $icvpn_as,
+  Array[String[1]] $wan_devices,
+  Hash[Ffnord::Mesh_code, Hash] $meshes = {},
+  Boolean $bird_ipv4_manage = true,
+  Boolean $bird_ipv6_manage = true,
+  Array[Stdlib::IP::Address::Nosubnet] $gw_control_ips = ['138.201.16.163'],
+  Boolean $maintenance = false,
+  Integer[1] $conntrack_max = 32768,
+  Integer[1] $conntrack_tcp_timeout = 1200,
+  Integer[1] $conntrack_udp_timeout = 65,
+  Integer[1] $rmem_default = 87380,
+  Integer[1] $rmem_max = 12582912,
+  Integer[1] $wmem_default = 87380,
+  Integer[1] $wmem_max = 12582912,
+  Integer[1] $max_backlog = 5000,
 ) {
+  contain ffnord::install
+  contain ffnord::config
+  contain ffnord::firewall
+  contain ffnord::ntp
+  contain ffnord::batman_adv
+  contain ffnord::fastd
+  contain ffnord::dhcpd
+  contain ffnord::radvd
+  contain ffnord::named
+  contain ffnord::meta
 
-  # TODO We should handle parameters in a param class pattern.
-  # TODO Handle all git repos and other external sources in
-  #      a configuration class, so we can redefine sources.
-  # TODO Update README
+  Class['ffnord::install']
+  -> Class['ffnord::config']
+  -> Class['ffnord::firewall']
+  -> Class[
+    'ffnord::ntp',
+    'ffnord::batman_adv',
+    'ffnord::fastd',
+    'ffnord::dhcpd',
+    'ffnord::radvd',
+    'ffnord::named',
+  ]
+  -> Class['ffnord::meta']
 
-  include ffnord::ntp
-  include ffnord::maintenance
-  include ffnord::firewall
-
-  # Determine ipv{4,6} network prefixes and ivp4 netmask
-  $mesh_ipv4_prefix    = ip_prefix($mesh_ipv4)
-  $mesh_ipv4_prefixlen = ip_prefixlen($mesh_ipv4)
-  $mesh_ipv4_netmask   = ip_netmask($mesh_ipv4)
-  $mesh_ipv4_address   = ip_address($mesh_ipv4)
-
-  $mesh_ipv6_prefix    = ip_prefix($mesh_ipv6)
-  $mesh_ipv6_prefixlen = ip_prefixlen($mesh_ipv6)
-  $mesh_ipv6_address   = ip_address($mesh_ipv6)
-
-  Class['ffnord::firewall'] ->
-  ffnord::bridge { "bridge_${mesh_code}":
-    mesh_name            => $mesh_name,
-    mesh_code            => $mesh_code,
-    mesh_ipv6_address    => $mesh_ipv6_address,
-    mesh_ipv6_prefix     => $mesh_ipv6_prefix,
-    mesh_ipv6_prefixlen  => $mesh_ipv6_prefixlen,
-    mesh_ipv4_address    => $mesh_ipv4_address,
-    mesh_ipv4_netmask    => $mesh_ipv4_netmask,
-    mesh_ipv4_prefix     => $mesh_ipv4_prefix,
-    mesh_ipv4_prefixlen  => $mesh_ipv4_prefixlen
-  } ->
-  Class['ffnord::ntp'] ->
-  ffnord::ntp::allow { $mesh_code:
-    ipv4_net => $mesh_ipv4,
-    ipv6_net => $mesh_ipv6
-  } ->
-  ffnord::dhcpd { "br-${mesh_code}":
-    mesh_code    => $mesh_code,
-    ipv4_address => $mesh_ipv4_address,
-    ipv4_network => $mesh_ipv4_prefix,
-    ipv4_netmask => $mesh_ipv4_netmask,
-    ranges       => $dhcp_ranges,
-    dns_servers  => $dns_servers;
-  } ->
-  ffnord::fastd { "fastd_${mesh_code}":
-    mesh_code       => $mesh_code,
-    mesh_interface  => $mesh_code,
-    mesh_mac        => $mesh_mac,
-    mesh_hop_penalty=> $mesh_hop_penalty,
-    vpn_mac         => $vpn_mac,
-    mesh_mtu        => $mesh_mtu,
-    fastd_secret    => $fastd_secret,
-    fastd_port      => $fastd_port,
-    fastd_peers_git => $fastd_peers_git,
-    fastd_verify    => $fastd_verify;
-  } ->
-  ffnord::radvd { "br-${mesh_code}":
-    mesh_ipv6_address    => $mesh_ipv6_address,
-    mesh_ipv6_prefix     => $mesh_ipv6_prefix,
-    mesh_ipv6_prefixlen  => $mesh_ipv6_prefixlen;
-  } ->
-  ffnord::named::listen { $mesh_code:
-    ipv4_address => $mesh_ipv4_address,
-    ipv6_address => $mesh_ipv6_address,
-  } ->
-  ffnord::named::allow {
-    "${mesh_code}_v4":
-      ip_prefix    => $mesh_ipv4_prefix,
-      ip_prefixlen => $mesh_ipv4_prefixlen;
-    "${mesh_code}_v6":
-      ip_prefix    => $mesh_ipv6_prefix,
-      ip_prefixlen => $mesh_ipv6_prefixlen;
+  if $bird_ipv4_manage or $bird_ipv6_manage {
+    contain ffnord::bird
+    Class['ffnord::firewall'] -> Class['ffnord::bird'] -> Class['ffnord::meta']
   }
 
-  if $ffnord::params::include_bird6 {
-    ffnord::bird6::mesh { "bird6-${mesh_code}":
-      mesh_code           => $mesh_code,
-      mesh_ipv4_address   => $mesh_ipv4_address,
-      mesh_ipv6_address   => $mesh_ipv6_address,
-      mesh_peerings       => $mesh_peerings,
-      site_ipv6_prefix    => $mesh_ipv6_prefix,
-      site_ipv6_prefixlen => $mesh_ipv6_prefixlen,
-      icvpn_as            => $mesh_as;
+  $meshes.each |Ffnord::Mesh_code $code, Hash $params| {
+    ffnord::mesh { $code:
+      * => $params,
     }
   }
-  if $ffnord::params::include_bird4 {
-    ffnord::bird4::mesh { "bird4-${mesh_code}":
-      mesh_code           => $mesh_code,
-      mesh_ipv4_address   => $mesh_ipv4_address,
-      range_ipv4          => $range_ipv4,
-      mesh_ipv6_address   => $mesh_ipv6_address,
-      mesh_peerings       => $mesh_peerings,
-      site_ipv4_prefix    => $mesh_ipv4_prefix,
-      site_ipv4_prefixlen => $mesh_ipv4_prefixlen,
-      icvpn_as            => $mesh_as;
-    }
-  }
-
-# ffnord::opkg::mirror
-# ffnord::firmware mirror
 }

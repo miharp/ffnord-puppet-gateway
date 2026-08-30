@@ -1,46 +1,39 @@
-class ffnord::etckeeper {
+# @summary Track `/etc` with etckeeper, ignoring the git checkouts managed by this module.
+#
+# @param package_name
+#   Package providing etckeeper.
+class ffnord::etckeeper (
+  String[1] $package_name,
+) {
+  include ffnord
 
-  # Ensure the gitignore file exists befor we put our own lines into it
-  file {
-    '/etc/.gitignore':
-      ensure => file,
-      owner => 'root',
-      group => 'root',
-      mode => '0600';
-  } ->
-
-  # Ensure that we do not track the ffnord module
-  file_line {
-  'etckeeper_puppet':
-    path => '/etc/.gitignore',
-    line => 'puppet/modules/ffnord/';
-  'etckeeper_dotfiles':
-    path => '/etc/.gitignore',
-    line => '.*';
-  'etckepper_unignore_etckeeper':
-    path => '/etc/.gitignore',
-    line => '!.etckeeper';
-  } ->
-
-  package {
-  'etckeeper':
-    ensure => installed;
+  # The ignore list must be in place before etckeeper's first commit.
+  file { '/etc/.gitignore':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0600',
+    replace => false,
+    content => '',
   }
-}
 
-# Create an gitignore entry for given path
-define ffnord::etckeeper::ignore {
-  if defined(Class['ffnord::etckeeper']) {
-    validate_absolute_path($name)
-    # Does path $name begin with '/etc/'
-    if $name =~ /^\/etc\// {
-      $ignore = regsubst($name,'^/etc/(.*)$','\1')
-      file_line {
-        "etckeeper_${name}":
-          path => '/etc/.gitignore',
-          line => $ignore,
-          before => Package['etckeeper'];
-      }
-    }
+  file_line { 'etckeeper-ignore-dotfiles':
+    path    => '/etc/.gitignore',
+    line    => '.*',
+    require => File['/etc/.gitignore'],
+    before  => Package[$package_name],
+  }
+
+  file_line { 'etckeeper-unignore-etckeeper':
+    path    => '/etc/.gitignore',
+    line    => '!.etckeeper',
+    require => File['/etc/.gitignore'],
+    before  => Package[$package_name],
+  }
+
+  Ffnord::Etckeeper::Ignore <| |>
+
+  package { $package_name:
+    ensure => installed,
   }
 }

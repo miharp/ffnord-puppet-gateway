@@ -1,0 +1,13 @@
+# Managed by Puppet (ffnord)
+[Unit]
+Description=batadv-vis on mesh %i
+After=alfred@%i.service
+Requires=alfred@%i.service
+
+[Service]
+ExecStart=/usr/sbin/batadv-vis -s -i bat-%i -u /run/alfred.bat-%i.sock
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

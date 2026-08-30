@@ -1,37 +1,41 @@
 #!/bin/bash
+# Toggle the maintenance mode of this gateway.
+#
+# While maintenance mode is on, check-gateway switches the batman-adv
+# gateway mode off and keeps DHCP and router advertisements stopped, so
+# clients move to another gateway after their lease expires. The state is
+# kept in /var/lib/ffnord/maintenance and survives Puppet runs.
 
-##This is small script that stops the radvd service and puts a timestamp in the
-##/etc/ffnord file. This timestamp is read out when ask for status. So we know
-##when the maintenance mode was activated.
+set -e
 
-. /etc/ffnord
+STATE=/var/lib/ffnord/maintenance
 
-case $1 in
+case "$1" in
   on)
-    sed -i -e 's/^MAINTENANCE=.*$/MAINTENANCE='$(date +%s)'/' /etc/ffnord
-    /etc/init.d/radvd stop
-    /etc/init.d/isc-dhcp-server stop
-    update-rc.d radvd remove
-    update-rc.d isc-dhcp-server remove
+    mkdir -p "$(dirname "$STATE")"
+    date +%s > "$STATE"
+    /usr/local/bin/check-gateway
+    echo "Maintenance is on. Clients will leave after their DHCP lease expires."
     ;;
   off)
-    sed -i -e 's/^MAINTENANCE=.*$/MAINTENANCE=0/' /etc/ffnord
-    /etc/init.d/radvd start
-    /etc/init.d/isc-dhcp-server start
-    update-rc.d radvd defaults
-    update-rc.d isc-dhcp-server defaults
+    echo 0 > "$STATE"
+    /usr/local/bin/check-gateway
+    echo "Maintenance is off."
     ;;
   status)
-    MAINTENANCE=${MAINTENANCE:-0}
-    if test $MAINTENANCE -eq 0; then
+    MAINTENANCE=$(cat "$STATE" 2>/dev/null || echo 0)
+    if [ "$MAINTENANCE" -eq 0 ]; then
       echo "Maintenance is off"
+    elif [ "$MAINTENANCE" -gt 1 ]; then
+      echo "Maintenance is on since $(date -d "@${MAINTENANCE}")"
+      diff=$(( $(date +%s) - MAINTENANCE ))
+      echo "$(( diff / 60 )) minutes and $(( diff % 60 )) seconds elapsed."
     else
-      echo "Maintenance is on since $(date --date=date -d @${MAINTENANCE})"
-      diff=$(($(date +"%s")-$(date --date=date -d @${MAINTENANCE} +"%s")))
-      echo "$(($diff / 60)) minutes and $(($diff % 60)) seconds elapsed."
+      echo "Maintenance is on since the installation"
     fi
     ;;
   *)
-    echo "Usage $0 [on|off|status]"
+    echo "Usage: $0 {on|off|status}" >&2
+    exit 1
     ;;
 esac
