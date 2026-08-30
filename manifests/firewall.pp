@@ -113,6 +113,12 @@ class ffnord::firewall (
     require => File['/etc/iptables.d'],
   }
 
+  # Static rule of version 0.x, replaced by the generated one below; left
+  # in place it would keep its rate limit.
+  file { '/etc/iptables.d/500-Allow-SSH':
+    ensure => absent,
+  }
+
   ffnord::firewall::service { 'sshd':
     ports               => [22],
     protos              => ['tcp'],
